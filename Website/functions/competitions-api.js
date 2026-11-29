@@ -20,6 +20,12 @@ async function handle(req,res,{db,getAuth,origins}){
    const collection=db.collection('competitions'),query=actor.email===OWNER_EMAIL?collection:collection.where('adminUids','array-contains',actor.uid);const snap=await query.orderBy('updatedAt','desc').limit(101).get();
    return res.json({items:snap.docs.slice(0,100).map(d=>({id:d.id,name:d.data().config.name,type:d.data().config.type,status:d.data().status,revision:d.data().revision,updatedAt:d.data().updatedAt,slug:d.data().slug})),next:snap.size>100?snap.docs[99].id:null});
   }
+  if(path==='/forms'&&req.method==='GET'){
+   const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();
+   if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
+   const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
+   return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,expiryDate:d.data().expiryDate})),more:forms.size>100});
+  }
   if(path==='/detail'&&req.method==='GET'){
    const snap=await db.doc('competitions/'+docId(req.query.id)).get();if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');return res.json({id:snap.id,...snap.data()});
   }

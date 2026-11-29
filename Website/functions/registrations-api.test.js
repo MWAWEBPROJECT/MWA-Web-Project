@@ -33,6 +33,15 @@ test('form saves normalize legacy introductions and persist validated rich-text 
  const noPoster=await A.save(db,randomUUID(),{...base,posterSize:'large',posterAlt:'Unused',published:true},actor);
  assert.equal(Object.hasOwn(noPoster.form,'poster'),false);
  assert.equal(Object.hasOwn(records.get('registrationListings/'+noPoster.form.id),'poster'),false);
+ const competitionId='competition-draft';
+ await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,published:true},actor),error=>error.status===400);
+ await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,published:false},actor),error=>error.status===400);
+ records.set('competitions/'+competitionId,{status:'draft',adminUids:[actor.uid]});
+ await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,published:false},actor),error=>error.status===403);
+ const linked=await A.save(db,randomUUID(),{...base,competitionId,published:false},{...actor,modules:['competitions']});
+ assert.equal(linked.form.competitionId,competitionId);
+ assert.equal(records.has('registrationListings/'+linked.form.id),false);
+
  await assert.rejects(A.save(db,randomUUID(),{...base,descriptionRuns:[{text:'Welcome everyone',bold:true,html:'<script>'}]},actor),error=>error.status===400);
 });
 test('Form Builder API persistence, permission isolation, expiry, idempotency and paging',{skip:!process.env.FIRESTORE_EMULATOR_HOST},async t=>{

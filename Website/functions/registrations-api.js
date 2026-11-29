@@ -1,6 +1,7 @@
 const V=require('./responseViewer');
 const {createHash,randomUUID}=require('node:crypto');
 const {resolveAdmin}=require('./moduleAccess');
+const {OWNER_EMAIL}=require('./adminAccess');
 const {midnight,validDate,publicEvent,eventList}=require('./donation-records');
 const {bumpSourceVersionTx,bumpFormsVersionTx}=require('./insights-state');
 const Poster=require('./registration-poster');
@@ -70,8 +71,10 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  let fields,introduction;try{const registrationModel=await model;fields=registrationModel.cleanFields(input.fields);introduction=registrationModel.cleanIntroduction(input.description,input.descriptionRuns);}catch(error){throw fault(400,error.message);}
  const form={title:text(input.title,'the form title',160,true),...introduction,
   purpose:text(input.purpose,'why answers are collected',1000,true),expiryDate:input.expiryDate,expiresAt,
-  eventId:text(input.eventId??'','the linked event',128),published:input.published,fields};
+  eventId:text(input.eventId??'','the linked event',128),competitionId:text(input.competitionId??'','the linked competition',80),published:input.published,fields};
  if(form.eventId&&!/^[A-Za-z0-9_-]{1,128}$/.test(form.eventId))throw fault(400,'Choose a valid calendar event.');
+ if(form.competitionId&&!/^[A-Za-z0-9_-]{1,80}$/.test(form.competitionId))throw fault(400,'Choose a valid competition.');
+ if(form.competitionId&&form.published)throw fault(400,'Competition forms must stay unpublished until the competition participant workflow is enabled.');
  const ref=db.doc('registrationForms/'+id);
  let uploadedKey,store,cleanupRef,uploadIntent,image;
  if(input.posterUpload){image=await Poster.validateImage(input.posterUpload);store=posterStorage||Poster.storage();uploadedKey=Poster.newKey(id);}
@@ -85,12 +88,17 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  if(reauthorize){const current=await reauthorize();if(current.viewer||current.uid!==actor.uid)throw fault(403,'Form Builder access changed. Sign in again.');}
  saved=await db.runTransaction(async tx=>{
   const current=await tx.get(ref);
+  const competition=form.competitionId?await tx.get(db.doc('competitions/'+form.competitionId)):null;
+  const oldCompetition=current.data()?.competitionId&&current.data().competitionId!==form.competitionId?await tx.get(db.doc('competitions/'+current.data().competitionId)):null;
   const event=form.eventId?await tx.get(db.doc('events/'+form.eventId)):null;
   const intent=uploadIntent?await tx.get(uploadIntent):null;
   if(uploadIntent&&(!intent.exists||intent.data().key!==uploadedKey||intent.data().state!=='upload_pending'))throw fault(409,'Poster upload state changed. Reopen the form before saving.');
   // Form Builder access must not expose private calendar bookings.
   if(event&&!publicEvent(event.data(),form.eventId))throw fault(400,'Choose a confirmed public calendar event.');
+  if(form.competitionId&&(!competition?.exists||competition.data().status!=='draft'))throw fault(400,'Choose an existing draft competition.');
+  for(const linked of [competition,oldCompetition])if(linked&&(!actor.modules?.includes('competitions')||actor.email!==OWNER_EMAIL&&!linked.data().adminUids?.includes(actor.uid)))throw fault(403,'Competition Management access is required for this form.');
   if((current.exists?current.data().revision:0)!==input.revision)throw fault(409,'This form changed. Reopen it before saving.');
+  if(current.data()?.competitionId&&form.published)throw fault(400,'Competition forms must stay unpublished.');
   const previous=current.data()?.poster,alt=input.posterAlt!==undefined?input.posterAlt.trim():previous?.alt||'',poster=input.removePoster?null:(uploadedKey?{key:uploadedKey,size:input.posterSize||'medium',alt}:previous?{key:previous.key,size:input.posterSize||previous.size||'medium',alt}:null);
   if(previous?.key&&previous.key!==poster?.key){cleanupRef=db.collection('_registrationPosterCleanup').doc();tx.create(cleanupRef,{key:previous.key,formId:id,state:'cleanup_pending',createdAt:new Date().toISOString()});}
   const record={...form,...(poster?{poster}:{}),revision:input.revision+1,createdAt:current.exists?current.data().createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),updatedBy:actor.uid};
@@ -223,6 +231,11 @@ async function handle(req,res,{db,getAuth,origins,posterStorage}){
   const match=/^\/admin\/([a-f0-9-]{36})(\/responses|\/export)?$/.exec(path);
   if(!match)throw fault(404,'Registration endpoint not found.');
   const [,id,action]=match;
+  if(!action&&req.method==='GET'){
+   if(actor.viewer)throw fault(403,'Form Builder access is required.');
+   const snap=await db.doc('registrationForms/'+id).get();if(!snap.exists)throw fault(404,'Form not found.');
+   return res.json({form:{id,...snap.data()}});
+  }
   if(!action&&req.method==='PUT')return res.json(await save(db,id,req.body,actor,posterStorage,()=>adminFor(req,db,getAuth)));
   if(action==='/responses'&&req.method==='GET'){
    if(!(await db.doc('registrationForms/'+id).get()).exists)throw fault(404,'Form not found.');
