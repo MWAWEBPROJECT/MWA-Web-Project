@@ -82,6 +82,7 @@ exports.onNiazEventChanged=firestore.onDocumentWritten({document:'events/{eventI
  const latest=await db.doc('events/'+event.params.eventId).get();
  const lifecycle=require('./niaz-lifecycle');
  await lifecycle.triggerAction(db,'event',event.params.eventId,()=>lifecycle.onEventChanged(db,event.params.eventId,event.data.before.data(),latest.exists?latest.data():undefined));
+ if(latest.exists)await lifecycle.triggerAction(db,'annual-carryover',event.params.eventId,()=>require('./niaz-carryover').carryoverForEvent(db,event.params.eventId,latest.data()));
 });
 exports.niazSandboxDonationProjection=firestore.onDocumentWritten({document:'_stripeSandboxDonations/{donationId}',region:'australia-southeast1',retry:true},async event=>{
  if(!event.data.after.exists)return;
@@ -90,6 +91,7 @@ exports.niazSandboxDonationProjection=firestore.onDocumentWritten({document:'_st
  if(source.exists){const lifecycle=require('./niaz-lifecycle');await lifecycle.triggerAction(db,'sandbox-donation',event.params.donationId,()=>lifecycle.projectSandboxDonation(db,event.params.donationId,source.data()));}
 });
 exports.niazReminderPreparation=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1},()=>require('./niaz-lifecycle').prepareNotices(db));
+exports.niazAnnualCarryoverScan=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-carryover').scanExistingEvents(db));
 exports.niazNotificationWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 5 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-notifications').run(db));
 exports.registrationInsightsIndex=firestore.onDocumentWritten({document:'registrationForms/{formId}/responses/{responseId}',region:'australia-southeast1',retry:true},async event=>{
  const insights=require('./form-insights'),state=require('./insights-state');

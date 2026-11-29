@@ -8,7 +8,6 @@ async function saveEventPlan(db,input,actor){
  const rows=input.assignments.map(row=>({...M.assignment(row),id:row.id?M.id(row.id):null,sponsorId:M.id(row.sponsorId),revision:row.revision||0}));
  if(rows.some(row=>!['one_time','permanent','cash_donation','annual','discretion'].includes(row.type)))throw M.fault(400,'Choose a final sponsorship type.');
  if(new Set(rows.map(r=>r.sponsorId)).size!==rows.length)throw M.fault(400,'Each sponsor can be assigned only once.');
- if(!input.mwaArranged&&!rows.length)throw M.fault(400,'Assign a sponsor or choose MWA Arranged.');
  const notes=M.text(input.notes||'','internal arrangement notes',2000);
  const hasFundsRequired=Object.hasOwn(input,'fundsRequiredCents');
  const fundsRequiredCents=input.fundsRequiredCents==null?null:M.amount(input.fundsRequiredCents);
@@ -21,6 +20,12 @@ async function saveEventPlan(db,input,actor){
   if(existing.size>100)throw M.fault(413,'Request a scoped review for this event.');
   const current=new Map(existing.docs.map(doc=>[doc.id,doc]));
   if(input.baseline.length!==current.size||input.baseline.some(row=>!current.has(row.id)||current.get(row.id).data().revision!==row.revision))throw M.fault(409,'Sponsors changed. Refresh before saving.');
+  for(const doc of existing.docs){
+   const saved=doc.data();
+   if(saved.origin!=='event_donation')continue;
+   const row=rows.find(item=>item.id===doc.id);
+   if(!row||['sponsorId','type','role','seriesId','inKind','notes'].some(key=>(row[key]||'')!==(saved[key]||'')))throw M.fault(409,'A donation-linked sponsor is managed by the verified payment record. Refresh the event; this assignment cannot be changed here.');
+  }
   const pending=[];
   for(const row of rows){
    if(row.id&&(!current.has(row.id)||current.get(row.id).data().sponsorId!==row.sponsorId||current.get(row.id).data().revision!==row.revision))throw M.fault(409,'Assignment changed. Refresh before saving.');

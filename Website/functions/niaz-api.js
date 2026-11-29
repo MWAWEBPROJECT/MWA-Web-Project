@@ -90,6 +90,29 @@ async function assign(db,input,actor){
   return {id:key,...record};
  });
 }
+async function publicTestDonors(db,eventId){
+ const ledger=await db.collection('_niazSandboxLedger').where('eventId','==',eventId).limit(501).get();
+ if(ledger.size>500)throw M.fault(413,'TEST donation display needs a scoped reconciliation.');
+ if(ledger.empty)return [];
+ const sources=await db.getAll(...ledger.docs.map(doc=>db.doc('_stripeSandboxDonations/'+M.id(doc.data().entry.transactionId))));
+ const candidates=[];
+ for(let index=0;index<ledger.docs.length;index++){
+  const saved=ledger.docs[index].data(),record=sources[index].data();let entry;
+  try{entry=record&&M.donationEntry(record,saved.entry.transactionId);}catch{continue;}
+  if(!entry||entry.eventId!==eventId||saved.sponsorId!==M.sponsorKey({email:record.email?.toLowerCase(),phone:record.mobile})||Object.keys(entry).some(key=>entry[key]!==saved.entry[key])||entry.netCents<=0)continue;
+  candidates.push({record,key:saved.sponsorId});
+ }
+ const grouped=new Map();
+ for(const {record,key} of candidates){
+  // Checkout contact details are not ownership proof. Never reveal a directory identity from them.
+  const id=key,name=String(record.name||'').trim().slice(0,160);
+  const visible=record.niaz?.publicConsent===true&&!!name;
+  const prior=grouped.get(id);
+  if(!prior)grouped.set(id,{name:visible?name:'Private TEST donor',allConsent:visible,test:true,type:'test_donation',role:'joint'});
+  else{prior.allConsent=prior.allConsent&&visible;if(!prior.allConsent)prior.name='Private TEST donor';}
+ }
+ return [...grouped.values()].map(({allConsent,...safe})=>safe);
+}
 async function eventDetail(db,eventId,{finance=false,publicOnly=false}={}){
  const source=snapData(await db.doc('events/'+M.id(eventId)).get());
  const assignments=await db.collection('niazSponsorships').where('eventId','==',eventId).limit(501).get();
@@ -101,7 +124,7 @@ async function eventDetail(db,eventId,{finance=false,publicOnly=false}={}){
  const coverage=snapData(await db.doc('niazEventCoverage/'+eventId).get())||{};
  if(coverage.eventReviewRequired||event.status!=='confirmed')coverage.arrangementConfirmed=false;
  const rows=assignments.docs.map(a=>({id:a.id,...a.data(),sponsor:sponsors.get(a.data().sponsorId)}));
- if(publicOnly)return {eventId,sponsors:rows.map(row=>M.publicSponsor(row.sponsor,row)).filter(Boolean)};
+ if(publicOnly){const publicSponsors=rows.map(row=>M.publicSponsor(row.sponsor,row)).filter(Boolean),testDonors=await publicTestDonors(db,eventId);if(!publicSponsors.length&&testDonors.length===1&&!coverage.mwaArranged)testDonors[0].role='sole';return {eventId,sponsors:publicSponsors,testDonors};}
  const safeCoverage={...coverage};delete safeCoverage.targetCents;delete safeCoverage.confirmedCents;
  const pending=await db.collection('niazEOIs').where('eventIds','array-contains',eventId).where('status','==','pending').limit(501).get();
  if(pending.size>500)throw M.fault(413,'Pending EOI report exceeds safe bound; narrow the administrative scope.');
@@ -404,7 +427,7 @@ async function adminEventSponsors(db,eventId){
  const assignments=await db.collection('niazSponsorships').where('eventId','==',eventId).where('status','==','approved').limit(501).get();
  if(assignments.size>500)throw M.fault(413,'Too many assigned sponsors for one event.');
  const sponsors=await Promise.all(assignments.docs.map(doc=>db.doc('niazSponsors/'+M.id(doc.data().sponsorId)).get()));
- return {sponsors:sponsors.map(snap=>snap.exists?{name:snap.data().name}:{name:'Sponsor unavailable'})};
+ return {sponsors:sponsors.map(snap=>snap.exists?{name:snap.data().name}:{name:'Sponsor unavailable'}),testDonors:M.eligible(source.data(),eventId)?await publicTestDonors(db,eventId):[]};
 }
 async function assignmentEvents(db,after=''){
  const page=await list(db,'events',after);

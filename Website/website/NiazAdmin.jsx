@@ -13,14 +13,14 @@ import {getHijriSettings} from '@calendar/services/calendarSettingsService.js';
 import {currentMonthKey,gregorianMonthsForHijri,monthKey} from './niaz-months.mjs';
 const dayKey=value=>value?new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value)):'';
 const empty=()=>({name:'',email:'',phone:'',publicConsent:false,active:true,notes:'',revision:0});
-const description={eois:'Sponsorship Requests',dashboard:'Monthly Programme Dashboard',workspace:'Assign Sponsors',programmes:'Recurring Commitments',assignments:'Sponsorship History',sponsors:'Sponsor Directory',notifications:'Notification delivery status'};
+const description={eois:'Sponsorship Requests',dashboard:'Monthly Programme Dashboard',workspace:'Assign Sponsors',assignments:'Sponsorship History',sponsors:'Sponsor Directory',notifications:'Notification delivery status'};
 const sectionIcons={sponsors:Users,dashboard:CalendarDays,workspace:ListChecks,assignments:ClipboardList,eois:Inbox,programmes:Repeat2,notifications:Bell};
 const sectionHelp={sponsors:'Manage sponsor contacts, consent and import records.',dashboard:'Review monthly sponsorship and arrangement coverage.',workspace:'Match one or more public MWA programmes with active sponsors.',assignments:'Read-only records of event sponsorships and changes. Use the monthly dashboard to edit current arrangements.',eois:'Review verified-contact offers independently for each programme.',programmes:'Manage yearly programme commitments. Review next-year occurrences before confirming them.',notifications:'Review queued notices and attention records. Acknowledgment is not resolution.'};
 const recordStatus=row=>row.proposal?'Pending review':row.state||row.status|| (row.events?.some(event=>event.status==='pending')?'Pending':row.events?.every(event=>event.status==='approved')?'Approved':'Programme');
 export default function NiazAdmin(){
  const notificationTools=new URLSearchParams(location.search).get('tools')==='notifications';
  const requestedTab=new URLSearchParams(location.search).get('tab');
- const initialTab=notificationTools?'notifications':['eois','dashboard','workspace','programmes','assignments','sponsors'].includes(requestedTab)?requestedTab:'eois';
+ const initialTab=notificationTools?'notifications':['eois','dashboard','workspace','assignments','sponsors'].includes(requestedTab)?requestedTab:'eois';
  const session=useAuth(),allowed=session.isAdmin&&(!notificationTools||session.canAccess('tools-automation'))&&['niaz','niaz-read','niaz-finance'].some(id=>session.canAccess(id));
  const [permissions,setPermissions]=useState(null),[tab,setTab]=useState(initialTab),[rows,setRows]=useState([]),[next,setNext]=useState(null),[draft,setDraft]=useState(null),[pageDirty,setDirty]=useState(false),[editorDirty,setEditorDirty]=useState({}),[query,setQuery]=useState(''),[status,setStatus]=useState(''),[year,setYear]=useState('');
  const importFile=useRef(null);

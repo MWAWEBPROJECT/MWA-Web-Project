@@ -38,7 +38,7 @@ test('Events admin sees approved private sponsor name while public response prot
   'niazSponsorships/assignment1':{eventId:'event1',sponsorId:'private',status:'approved',type:'one_time',role:'sole'}
  });
  const admin=await A.adminEventSponsors(db,'event1');
- assert.deepEqual(admin,{sponsors:[{name:'Private Sponsor Name'}]});
+ assert.deepEqual(admin,{sponsors:[{name:'Private Sponsor Name'}],testDonors:[]});
  assert.equal(JSON.stringify(admin).includes('publicConsent'),false);
  const publicView=await A.eventDetail(db,'event1',{publicOnly:true});
  assert.deepEqual(publicView.sponsors.map(row=>row.name),['Private sponsor']);
@@ -130,7 +130,24 @@ test('Finance TEST sponsor preview groups verified payments and joint supporters
  const publicDetail=await A.eventDetail(db,'event1',{publicOnly:true,finance:true});
  assert.deepEqual(publicDetail.sponsors.map(row=>row.name),['Private sponsor']);assert.equal(publicDetail.sandboxSponsorPreview,undefined);assert.equal(publicDetail.sandboxContributions,undefined);
  const reader=await A.eventDetail(db,'event1');assert.equal(reader.sandboxSponsorPreview,undefined);assert.equal(reader.sandboxContributions,undefined);
- assert.equal(batches,1,'Non-finance/public readers never fetch private donation sources');
+ assert.equal(batches,2,'The public view verifies TEST donation records before showing a private placeholder');
+});
+test('Public TEST donors require explicit consent and never reveal an existing directory identity',async()=>{
+ const contact=M.sponsorKey({email:'known@example.org'});
+ const db=database({'events/event1':event,'niazSponsors/known':{name:'Directory Name',active:true,publicConsent:false,email:'known@example.org'},['_niazContacts/'+contact]:{sponsorId:'known'}});
+ const donation={name:'Different Checkout Name',email:'known@example.org',fund:'Niaz Contribution',niaz:{scope:'event',eventId:'event1',publicConsent:true},amount:25000,status:'paid'};
+ db.store.set('_stripeSandboxDonations/paid1',donation);await L.projectSandboxDonation(db,'paid1',donation);
+ const view=await A.eventDetail(db,'event1',{publicOnly:true});
+ assert.deepEqual(view.testDonors,[{name:'Different Checkout Name',test:true,type:'test_donation',role:'sole'}]);
+ assert.equal(view.sponsors.length,0);
+ assert.equal(db.store.size,[...db.store.keys()].length);
+ db.store.set('_stripeSandboxDonations/paid1',{...donation,niaz:{...donation.niaz,publicConsent:false}});
+ assert.equal((await A.eventDetail(db,'event1',{publicOnly:true})).testDonors[0].name,'Private TEST donor');
+ const second={...donation,niaz:{...donation.niaz,publicConsent:false}};db.store.set('_stripeSandboxDonations/paid2',second);await L.projectSandboxDonation(db,'paid2',second);
+ db.store.set('_stripeSandboxDonations/paid1',donation);
+ assert.equal((await A.eventDetail(db,'event1',{publicOnly:true})).testDonors[0].name,'Private TEST donor','A second private gift cannot be exposed by a previous public consent');
+ db.store.set('_stripeSandboxDonations/paid1',{...donation,refundedCents:25000});
+ assert.equal((await A.eventDetail(db,'event1',{publicOnly:true})).testDonors[0].name,'Private TEST donor');
 });
 test('TEST sponsor preview excludes full refunds and waits for matching source/ledger reconciliation',async()=>{
  const db=database({'events/event1':event});
@@ -467,6 +484,52 @@ test('Coordinator assignment leaves finance target unchanged when not supplied',
  const P=require('./niaz-event-plan');const db=database({'events/event1':event,'niazSponsors/s':{active:true},'niazEventCoverage/event1':{revision:3,fundsRequiredCents:25000}});
  await P.saveEventPlan(db,{eventId:'event1',revision:3,mwaArranged:false,arrangementConfirmed:false,acceptExtraEOIs:false,notes:'',baseline:[],assignments:[{sponsorId:'s',type:'one_time',role:'sole'}]},actor);
  assert.equal(db.store.get('niazEventCoverage/event1').fundsRequiredCents,25000);
+});
+test('Coordinator can remove the last mistaken assignment and leave the programme unsponsored',async()=>{
+ const P=require('./niaz-event-plan');const db=database({'events/event1':event,'niazSponsors/s':{active:true},'niazSponsorships/a':{sponsorId:'s',eventId:'event1',status:'approved',type:'one_time',role:'sole',revision:1}});
+ await P.saveEventPlan(db,{eventId:'event1',revision:0,mwaArranged:false,arrangementConfirmed:false,acceptExtraEOIs:true,notes:'',baseline:[{id:'a',revision:1}],assignments:[]},actor);
+ assert.equal(db.store.get('niazSponsorships/a').status,'cancelled');assert.equal(db.store.get('niazEventCoverage/event1').mwaArranged,false);
+});
+test('Donation-linked assignments cannot be removed or edited by an arrangement save',async()=>{
+ const P=require('./niaz-event-plan');
+ const db=database({'events/event1':event,'niazSponsors/donor':{active:true},'niazSponsorships/donation':{sponsorId:'donor',eventId:'event1',origin:'event_donation',status:'approved',type:'one_time',role:'joint',revision:1}});
+ const base={eventId:'event1',revision:0,mwaArranged:true,arrangementConfirmed:false,acceptExtraEOIs:false,notes:'',baseline:[{id:'donation',revision:1}]};
+ await assert.rejects(P.saveEventPlan(db,{...base,assignments:[]},actor),/donation-linked/i);
+ await assert.rejects(P.saveEventPlan(db,{...base,assignments:[{id:'donation',sponsorId:'donor',revision:1,type:'one_time',role:'sole'}]},actor),/donation-linked/i);
+ assert.equal(db.store.get('niazSponsorships/donation').status,'approved');
+});
+test('Annual title and Hijri-date match carries sponsorship offers once, excluding one-off donors',async()=>{
+ const C=require('./generated/calendar-runtime.cjs'),R=require('./niaz-carryover');
+ const iso=year=>{const g=C.adjustedIslamicToGregorian(year,6,1,[]);return `${g.year}-${String(g.month).padStart(2,'0')}-${String(g.day).padStart(2,'0')}T08:00:00.000Z`;};
+ const old={...event,title:'Shahadat Imam Ali al-Hadi (as)',startAt:iso(1448),hijriDate:{year:1448,month:6,day:1}};
+ const next={...old,startAt:iso(1449),hijriDate:{year:1449,month:6,day:1}};
+ const db=database({'events/old':old,'events/next':next,'niazSponsors/offer':{active:true},'niazSponsors/donor':{active:true},'niazSponsorships/offer':{eventId:'old',sponsorId:'offer',status:'approved',origin:'eoi',role:'sole'},'niazSponsorships/donor':{eventId:'old',sponsorId:'donor',status:'approved',origin:'event_donation',role:'joint'}});
+ assert.equal(R.sameAnnualEvent(next,old,[]),true);
+ assert.equal((await R.carryoverForEvent(db,'next',next)).created,1);
+ assert.equal((await R.carryoverForEvent(db,'next',next)).replayed,true);
+ const carried=(await db.collection('niazSponsorships').where('eventId','==','next').get()).docs;
+ assert.equal(carried.length,1);assert.equal(carried[0].data().sponsorId,'offer');assert.equal(carried[0].data().role,'sole');
+});
+test('Annual carryover respects an opt-out tombstone and blocks ambiguous prior matches',async()=>{
+ const C=require('./generated/calendar-runtime.cjs'),R=require('./niaz-carryover');
+ const iso=year=>{const g=C.adjustedIslamicToGregorian(year,6,1,[]);return `${g.year}-${String(g.month).padStart(2,'0')}-${String(g.day).padStart(2,'0')}T08:00:00.000Z`;};
+ const old={...event,startAt:iso(1448),hijriDate:{year:1448,month:6,day:1}},next={...event,startAt:iso(1449),hijriDate:{year:1449,month:6,day:1}};
+ const key=M.assignmentKey('s','next','annual_carryover');
+ const db=database({'events/old':old,'events/next':next,'niazSponsors/s':{active:true},'niazSponsorships/source':{eventId:'old',sponsorId:'s',status:'approved',origin:'coordinator'},['niazSponsorships/'+key]:{eventId:'next',sponsorId:'s',status:'cancelled',origin:'annual_carryover'}});
+ assert.equal((await R.carryoverForEvent(db,'next',next)).created,0);
+ assert.equal(db.store.get('niazSponsorships/'+key).status,'cancelled');
+ const ambiguous=database({'events/old':old,'events/old2':old,'events/next':next});
+ await assert.rejects(R.carryoverForEvent(ambiguous,'next',next),/Several prior programmes/);
+ assert.equal(ambiguous.store.has('niazAnnualCarryover/next'),false);
+});
+test('Hourly scan finds an already-created future matching programme',async()=>{
+ const C=require('./generated/calendar-runtime.cjs'),R=require('./niaz-carryover');
+ const iso=year=>{const g=C.adjustedIslamicToGregorian(year,6,1,[]);return `${g.year}-${String(g.month).padStart(2,'0')}-${String(g.day).padStart(2,'0')}T08:00:00.000Z`;};
+ const old={...event,startAt:iso(1448),hijriDate:{year:1448,month:6,day:1}},next={...event,startAt:iso(1449),hijriDate:{year:1449,month:6,day:1}};
+ const db=database({'events/old':old,'events/next':next,'niazSponsors/s':{active:true},'niazSponsorships/source':{eventId:'old',sponsorId:'s',status:'approved',origin:'coordinator'}});
+ const result=await R.scanExistingEvents(db,new Date('2026-11-29T00:00:00Z'));
+ assert.equal(result.scanned,1);assert.equal((await db.collection('niazSponsorships').where('eventId','==','next').get()).size,1);
+ assert.equal(db.store.get('_niazPrivate/annualCarryoverScan').cursorId,null);
 });
 test('Coordinator can change an approved one-time sole sponsor to joint permanent',async()=>{
  const P=require('./niaz-event-plan');
