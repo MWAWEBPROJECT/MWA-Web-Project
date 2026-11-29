@@ -81,6 +81,7 @@ service cloud.firestore {
 
     // Forms and responses are served by the scoped registration API only.
     match /registrationForms/{path=**} { allow read, write: if false; }
+    match /_registrationFormTargets/{path=**} { allow read, write: if false; }
     match /registrationFormVersions/{path=**} { allow read, write: if false; }
     // Competition drafts, templates and future participant records are API-only.
     match /_competitionVerificationChallenges/{path=**} { allow read, write: if false; }

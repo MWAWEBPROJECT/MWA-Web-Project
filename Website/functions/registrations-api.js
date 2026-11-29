@@ -8,6 +8,7 @@ const Poster=require('./registration-poster');
 const Attachment=require('./registration-attachment');
 const CompetitionIdentity=require('./competition-identity');
 const CompetitionAccess=require('./competition-access');
+const FormTargets=require('./form-targets');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -75,6 +76,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  const form={title:text(input.title,'the form title',160,true),...introduction,
   purpose:text(input.purpose,'why answers are collected',1000,true),expiryDate:input.expiryDate,expiresAt,
   eventId:text(input.eventId??'','the linked event',128),competitionId:text(input.competitionId??'','the linked competition',80),competitionPhase:text(input.competitionPhase??'','the competition phase',20),published:input.published,fields};
+ if(form.eventId&&form.competitionId)throw fault(400,'Choose either an event or a competition.');
  if(form.eventId&&!/^[A-Za-z0-9_-]{1,128}$/.test(form.eventId))throw fault(400,'Choose a valid calendar event.');
  if(form.competitionId&&!/^[A-Za-z0-9_-]{1,80}$/.test(form.competitionId))throw fault(400,'Choose a valid competition.');
  if(form.competitionPhase&&!['registration','submission'].includes(form.competitionPhase)||form.competitionPhase&&!form.competitionId)throw fault(400,'Choose registration or submission for a linked competition form.');
@@ -103,6 +105,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
   for(const linked of [competition,oldCompetition])if(linked&&(!actor.modules?.includes('competitions')||actor.email!==OWNER_EMAIL&&!linked.data().adminUids?.includes(actor.uid)))throw fault(403,'Competition Management access is required for this form.');
   if((current.exists?current.data().revision:0)!==input.revision)throw fault(409,'This form changed. Reopen it before saving.');
   if(current.data()?.competitionId&&current.data().competitionId!==form.competitionId&&oldCompetition&&!['draft','coming-soon'].includes(oldCompetition.data().status))throw fault(409,'This form is already part of a competition accepting entries.');
+  await FormTargets.claim(tx,db,id,current.data(),form);
   const previous=current.data()?.poster,alt=input.posterAlt!==undefined?input.posterAlt.trim():previous?.alt||'',poster=input.removePoster?null:(uploadedKey?{key:uploadedKey,size:input.posterSize||'medium',alt}:previous?{key:previous.key,size:input.posterSize||previous.size||'medium',alt}:null);
   if(previous?.key&&previous.key!==poster?.key){cleanupRef=db.collection('_registrationPosterCleanup').doc();tx.create(cleanupRef,{key:previous.key,formId:id,state:'cleanup_pending',createdAt:new Date().toISOString()});}
   const record={...form,...(poster?{poster}:{}),revision:input.revision+1,createdAt:current.exists?current.data().createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),updatedBy:actor.uid};
@@ -269,7 +272,8 @@ async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorag
    const current=await adminFor(req,db,getAuth);if(current.viewer||current.uid!==actor.uid)throw fault(403,'Form Builder access is required.');
    res.set('Cache-Control','private, no-store');res.set('Content-Type','image/webp');return res.send(bytes);
   }
-  if(path==='/admin/events'&&req.method==='GET')return res.json({items:await eventList(db,text(req.query.date,'the event date',10,true))});
+  if(path==='/admin/events'&&req.method==='GET'){if(req.query.eventId){const eventId=text(req.query.eventId,'the event reference',128,true),snap=await db.doc('events/'+eventId).get(),event=publicEvent(snap.data(),eventId);return res.json({items:event?[event]:[],more:false});}if(req.query.month)return res.json(await FormTargets.events(db,req.query.month,req.query.currentFormId?String(req.query.currentFormId):''));return res.json({items:await eventList(db,text(req.query.date,'the event date',10,true))});}
+  if(path==='/admin/competition-targets'&&req.method==='GET'){if(!actor.modules?.includes('competitions'))throw fault(403,'Competition Management access is required.');return res.json(await FormTargets.competitions(db,actor,req.query.currentFormId?String(req.query.currentFormId):''));}
   if(path==='/admin'&&req.method==='GET'){
    const collection=db.collection('registrationForms');
    const {docs,next}=await page(collection,collection.orderBy('createdAt','desc'),req.query.after);
