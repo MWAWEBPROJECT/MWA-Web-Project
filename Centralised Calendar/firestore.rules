@@ -81,6 +81,15 @@ service cloud.firestore {
 
     // Forms and responses are served by the scoped registration API only.
     match /registrationForms/{path=**} { allow read, write: if false; }
+    // Competition drafts, templates and future participant records are API-only.
+    match /competitions/{path=**} { allow read, write: if false; }
+    match /competitionTemplates/{path=**} { allow read, write: if false; }
+    match /competitionConfigs/{path=**} { allow read, write: if false; }
+    match /competitionRegistrations/{path=**} { allow read, write: if false; }
+    match /competitionSubmissions/{path=**} { allow read, write: if false; }
+    match /competitionVotes/{path=**} { allow read, write: if false; }
+    match /competitionAssessments/{path=**} { allow read, write: if false; }
+    match /competitionResults/{path=**} { allow read, write: if false; }
     // Niaz reads and writes use privacy/role-scoped trusted API handlers.
     match /niazSponsors/{path=**} { allow read, write: if false; }
     match /niazSponsorships/{path=**} { allow read, write: if false; }

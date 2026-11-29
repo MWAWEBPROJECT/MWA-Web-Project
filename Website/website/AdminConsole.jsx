@@ -1,7 +1,7 @@
 import {useAuth} from '@calendar/contexts/AuthContext.jsx';
 import React from 'react';
 import AdminBackButton from '@calendar/components/AdminBackButton.jsx';
-import {CalendarDays,CalendarRange,UtensilsCrossed,HandHeart,Users,Workflow,Wrench,Receipt,HeartHandshake,Megaphone,MicVocal,PanelsTopLeft,ClipboardList,ArrowUpRight,Images} from 'lucide-react';
+import {CalendarDays,CalendarRange,UtensilsCrossed,HandHeart,Users,Workflow,Wrench,Receipt,HeartHandshake,Megaphone,MicVocal,PanelsTopLeft,ClipboardList,ArrowUpRight,Images,Trophy} from 'lucide-react';
 
 export const adminModules=[
  {id:'events-bookings',name:'Events & Bookings Hub',icon:CalendarDays,description:'Manage bookings, venues and event requests.',href:'/calendar/?view=admin'},
@@ -18,6 +18,7 @@ export const adminModules=[
  {id:'website-cms',name:'Website CMS',icon:PanelsTopLeft,description:'Publish website content, branding and appearance.',href:'/cms'},
  {id:'gallery',name:'Media Hub',icon:Images,description:'Manage featured photos and community media.',href:'/admin-login?module=gallery'},
  {id:'form-builder',name:'Form Builder',icon:ClipboardList,description:'Build community forms, link calendar events and review responses.',href:'/admin-login?module=form-builder'},
+ {id:'competitions',name:'Competition Management',icon:Trophy,description:'Configure and review competition drafts. Public participation is coming later.',href:'/admin-login?module=competitions'},
  {id:'form-insights',name:'Form Insights',icon:ClipboardList,description:'Explore indexed registration counts and historical trends.',href:'/admin-login?module=form-insights'}
 ];
 

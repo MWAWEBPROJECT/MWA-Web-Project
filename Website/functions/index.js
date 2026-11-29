@@ -34,6 +34,7 @@ exports.websiteCmsApi=onRequest({region:'australia-southeast1',maxInstances:3,se
   if(/^\/api\/site-images(?:\/|$)/.test(req.path)){try{return await require('./site-images').handle(req,res,{db,editorFor,origins});}catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Photograph storage is temporarily unavailable.'});}}
   if(req.path==='/api/youtube-feed'&&req.method==='GET')return require('./youtube-feed').serve(db,res);
   if(/^\/api\/registrations(?:\/|$)/.test(req.path))return require('./registrations-api').handle(req,res,{db,getAuth,origins});
+  if(/^\/api\/competitions(?:\/|$)/.test(req.path))return require('./competitions-api').handle(req,res,{db,getAuth,origins});
   if(/^\/api\/niaz(?:\/|$)/.test(req.path))return require('./niaz-api').handle(req,res,{db,getAuth,origins});
   if(/^\/api\/enquiries(?:\/|$)/.test(req.path))return require('./enquiries-api').handle(req,res,{db,getAuth,origins});
   const socialRoute=req.path.replace(/\/$/,'').endsWith('/social-moderation');

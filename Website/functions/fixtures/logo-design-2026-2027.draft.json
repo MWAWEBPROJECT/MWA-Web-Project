@@ -1,0 +1,84 @@
+{
+  "name": "MWA Logo Design Competition",
+  "type": "logo-design",
+  "method": "online-submission",
+  "description": "Create a logo that represents Muhammadi Welfare Association's faith, unity, service and community.",
+  "objectives": "Find an original, versatile identity suitable for digital and print use.",
+  "theme": "Faith, Unity, Service and Community",
+  "department": "MWA Executive Committee",
+  "coordinator": "Competition Coordinator",
+  "instructions": "Submit one original individual entry. Digital and hand-drawn work is accepted. Disclose any permitted AI assistance. The complete technical package is requested only from the selected winner.",
+  "contactEmail": "admin@muhammadiwelfare.org.au",
+  "timezone": "Australia/Sydney",
+  "schedule": {
+    "announcement": "2026-12-15T09:00:00+11:00",
+    "submissionClose": "2027-02-15T23:59:00+11:00",
+    "winnerAnnouncement": "2027-02-28T18:00:00+11:00"
+  },
+  "eligibility": {
+    "audience": "public",
+    "geography": "Australian community",
+    "teamMode": "individual",
+    "maxEntries": 1,
+    "guardianConsent": true,
+    "membershipVerification": false,
+    "declarations": [
+      "I am not an MWA Executive Committee member or appointed judge.",
+      "I have declared any relevant conflict of interest.",
+      "The submitted design is my original work."
+    ],
+    "customRules": "EC members and judges are excluded. EC members' families and professional designers may enter. All ages compete in one category; minors need guardian consent."
+  },
+  "categories": [],
+  "form": {
+    "registration": [
+      {"id":"fullName","type":"text","label":"Full name","required":true},
+      {"id":"email","type":"email","label":"Email address","required":true},
+      {"id":"mobile","type":"phone","label":"Mobile number","required":true},
+      {"id":"isMinor","type":"radio","label":"Are you under 18?","required":true,"options":["Yes","No"]},
+      {"id":"guardianName","type":"text","label":"Parent or guardian name","required":true,"showWhen":{"fieldId":"isMinor","equals":"Yes"}},
+      {"id":"guardianConsent","type":"consent","label":"Parent or guardian consent","required":true,"showWhen":{"fieldId":"isMinor","equals":"Yes"}}
+    ],
+    "submission": [
+      {"id":"entry","type":"image","label":"Your logo design","required":true,"helpText":"Digital and scanned hand-drawn artwork accepted."},
+      {"id":"description","type":"textarea","label":"Explain your design","required":true},
+      {"id":"usedAi","type":"radio","label":"Did you use AI assistance?","required":true,"options":["Yes","No"]},
+      {"id":"aiTools","type":"textarea","label":"AI tools and how you used them","required":true,"showWhen":{"fieldId":"usedAi","equals":"Yes"}},
+      {"id":"personalContribution","type":"textarea","label":"Your personal creative contribution","required":true,"showWhen":{"fieldId":"usedAi","equals":"Yes"}},
+      {"id":"originality","type":"consent","label":"I confirm this is my original work and I agree to the competition terms.","required":true}
+    ]
+  },
+  "ai": {
+    "policy": "limited-disclosed",
+    "permitted": "Brainstorming, preliminary inspiration and minor technical assistance, with disclosure.",
+    "prohibited": "Fully or substantially AI-generated final logos, undisclosed AI use, plagiarism and purchased logo templates.",
+    "evidence": "If AI was used, state the tools, purpose and personal creative contribution. AI detection alone does not disqualify an entry."
+  },
+  "fees": {"registration":0,"entry":0,"categoryFees":[],"refundPolicy":"Free entry."},
+  "stages": ["draft","coming-soon","submission-open","submission-closed","eligibility-review","initial-judging","shortlisting","community-voting","final-judging","awaiting-approval","results-published","award-distribution","completed","archived"],
+  "assessment": {
+    "anonymous": true,
+    "minimumJudges": 1,
+    "method": "weighted",
+    "criteria": [
+      {"id":"identity","name":"Representation of MWA values and identity","weight":30},
+      {"id":"originality","name":"Creativity and originality","weight":25},
+      {"id":"appeal","name":"Visual appeal and professionalism","weight":20},
+      {"id":"versatility","name":"Versatility across platforms","weight":15},
+      {"id":"simplicity","name":"Simplicity and recognisability","weight":10}
+    ]
+  },
+  "voting": {"enabled":true,"method":"one-per-person","limit":1,"verification":true},
+  "scoring": {"judging":70,"voting":30,"automatic":0,"tieRule":"approver-decision","winnerCount":1,"automaticPublish":false},
+  "prizes": [{"id":"winner","name":"Winner","type":"cash","value":1000,"conditions":"Eligibility, originality, technical deliverables, IP assignment, EC approval, and copyright/trade mark checks must be completed. MWA may withhold the prize if standards are not met."}],
+  "deliverables": [
+    {"id":"svg","name":"SVG scalable vector master","description":"Preserve proportions.","required":true,"formats":["svg"]},
+    {"id":"source","name":"Editable vector source","description":"AI, EPS or equivalent.","required":true,"formats":["ai","eps"]},
+    {"id":"printpdf","name":"Print-ready vector PDF","description":"Include artwork at 300 PPI at intended physical size.","required":true,"formats":["pdf"]},
+    {"id":"raster","name":"Raster exports","description":"Transparent PNG, high-resolution JPG, ICO favicon and suitable 16–4096 pixel exports; retain proportions.","required":true,"formats":["png","jpg","ico"]},
+    {"id":"variants","name":"Logo variants","description":"Full colour, monochrome, black and white; horizontal, vertical and compact; light and dark backgrounds.","required":true,"formats":["pdf"]},
+    {"id":"brandguide","name":"Brand specifications","description":"HEX, RGB and CMYK colours; fonts and licences; minimum size and clear space.","required":true,"formats":["pdf"]},
+    {"id":"ip","name":"Signed intellectual property assignment","description":"Required only from the selected winner before prize release.","required":true,"formats":["pdf"]}
+  ],
+  "terms": "Free entry. One individual entry per participant. Australian community; all ages in one category. Minors require parent or guardian consent. EC members and judges cannot enter; EC members' families may enter. Professional designers may enter. Original work and AI disclosure are required. Judging is anonymous. Five designs may be shortlisted initially. Judges' scores count 70% and verified community votes 30%. EC endorsement is required before results are announced. MWA may decide not to select a winner if entries do not meet the required standard. The selected winner must provide approved technical deliverables and sign an intellectual property assignment before the AUD 1,000 prize is released. MWA may arrange professional digitisation of a winning hand-drawn design."
+}
