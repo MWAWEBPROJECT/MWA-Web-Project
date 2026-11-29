@@ -8,7 +8,7 @@ An administrator with the Competition Management module grant opens Admin Consol
 
 To load the initial logo configuration, use **Import draft configuration** and select `Website/functions/fixtures/logo-design-2026-2027.draft.json`. Review the configuration, then choose **Create draft**. Import loads the file locally; it does not write to Firebase until Create draft is selected. The imported file has no public URL or launch effect. Configuration data must still be reviewed for accuracy and approved by MWA before any later publish action is enabled.
 
-The current editor exposes common fields. Some settings from the imported logo file, including detailed form fields, criteria and winner deliverables, are retained when other fields are edited but are not yet available as dedicated controls. Do not use the workspace for an actual competition until those controls and the remaining lifecycle are built and tested.
+The current editor exposes general information, schedule, eligibility, categories, registration/submission field definitions, AI/fee settings, judging criteria, voting configuration, workflow stages, prizes and winner deliverables. Some advanced requirements, such as category-specific judging and fee overrides, question banks, file format enforcement, guardian proof and winner agreements, are not yet editable or operational. Do not use the workspace for an actual competition until the remaining lifecycle is built and tested.
 
 ## Logo draft review items
 

@@ -21,4 +21,5 @@ test('invalid weights, duplicate fields and unsafe conditions are rejected',()=>
  assert.throws(()=>M.cleanConfig({...minimal(),form:{registration:[{id:'a',type:'text',label:'A',required:true},{id:'a',type:'text',label:'B',required:true}]}}),/unique/);
  assert.throws(()=>M.cleanConfig({...minimal(),form:{registration:[{id:'a',type:'text',label:'A',required:true,showWhen:{fieldId:'missing',equals:'yes'}}]}}),/earlier field/);
  assert.throws(()=>M.cleanConfig({...minimal(),schedule:{submissionOpen:'2027-02-17T00:00:00Z',submissionClose:'2027-02-16T00:00:00Z'}}),/must follow/);
+ assert.throws(()=>M.cleanConfig({...minimal(),stages:['draft','completed','submission-open']}),/terminal/);
 });
