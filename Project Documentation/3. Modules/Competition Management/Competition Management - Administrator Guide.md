@@ -1,14 +1,14 @@
 # Competition Management — administrator guide
 
-Status: draft foundation only, 29 November 2026. This module is under development and has **not** been deployed. It does not accept public entries, payments or votes, and cannot publish results or send notifications.
+Status: updated 30 November 2026. The draft configuration workspace is deployed. The broader competition lifecycle, including entry review described below, is being developed on `feature/competition-management-completion` and is **not deployed**. The Logo competition remains an unpublished draft; no public entries, payments, votes or results are active.
 
 ## Draft configuration workflow
 
-An administrator with the Competition Management module grant opens Admin Console → Competition Management. The current workspace lists drafts, creates a draft, edits common settings, duplicates an existing configuration, and saves a reusable template. Saving a draft does not make it public. A revision conflict means another administrator saved first; reopen the latest draft before applying changes.
+An administrator with the Competition Management module grant opens Admin Console → Competition Management. The current workspace lists drafts, creates a draft, edits common settings, duplicates an existing configuration, and saves a reusable template. Saving a draft does not make it public. A separate Super Admin Publish action can publish only an approved, ready competition in its configured first stage; do not use it for the Logo competition until MWA authorises launch. A revision conflict means another administrator saved first; reopen the latest draft before applying changes.
 
 To load the initial logo configuration, use **Import draft configuration** and select `Website/functions/fixtures/logo-design-2026-2027.draft.json`. Review the configuration, then choose **Create draft**. Import loads the file locally; it does not write to Firebase until Create draft is selected. The imported file has no public URL or launch effect. Configuration data must still be reviewed for accuracy and approved by MWA before any later publish action is enabled.
 
-The current editor exposes general information, schedule, eligibility, categories, registration/submission field definitions, AI/fee settings, judging criteria, voting configuration, workflow stages, prizes and winner deliverables. Some advanced requirements, such as category-specific judging and fee overrides, question banks, file format enforcement, guardian proof and winner agreements, are not yet editable or operational. Do not use the workspace for an actual competition until the remaining lifecycle is built and tested.
+The current editor exposes general information, schedule, eligibility, categories, AI/fee settings, judging criteria, voting configuration, workflow stages, prizes and winner deliverables. Use the shared Form Builder to create the single form linked to an available competition; the form is prepared for either registration or entry submission stage. Historical form definitions in a competition configuration are not edited here. Some advanced requirements, such as category-specific judging and fee overrides, question banks, file format enforcement, guardian proof and winner agreements, are not yet editable or operational. Do not use the workspace for an actual competition until the remaining lifecycle is built and tested.
 
 ## Logo draft review items
 
@@ -20,4 +20,10 @@ The current editor exposes general information, schedule, eligibility, categorie
 
 ## Access and current limits
 
-The new `competitions` permission is not in the legacy admin grant list. A Super Admin will have module access when deployed; other administrators need an explicit grant through Admin Team. Competition-specific judge and coordinator grants do not exist yet. The public site and MWA Khadim have no competition data source at this stage.
+The new `competitions` permission is not in the legacy admin grant list. A Super Admin will have module access when deployed; other administrators need an explicit grant through Admin Team. Assigned competition administrators can access their competition drafts; competition-specific judge and coordinator grants do not exist yet. The feature branch includes a public competition listing/detail projection, but only explicitly published competitions appear there. MWA Khadim does not have a competition-specific action workflow yet.
+
+## Entry review on the feature branch
+
+After a competition has a linked form and submissions, open **Entry review**. Select the form, choose a reference, inspect the answers and verified contact, then record Eligible, Ineligible, Needs information or Pending. Supply a reason for every status except Eligible. Each decision creates an audit entry and uses a revision check; reload if another administrator changed it first. The screen does **not** send an email. Use the configured workflow stage to move from Submission Closed to Eligibility Review. Assessment, voting and results remain disabled until their separate workflows are implemented.
+
+This review screen is local to the feature branch and must not be used for production decisions until deployed and accepted. The submitted answers are private. Do not copy them to public competition pages or judging previews.

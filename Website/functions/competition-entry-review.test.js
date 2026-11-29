@@ -1,0 +1,30 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const Review=require('./competition-entry-review');
+const competitionId='competition-1',formId='form-1',entryId='a'.repeat(64),entryPath=`registrationForms/${formId}/responses/${entryId}`;
+function harness(){
+ const records=new Map([['competitions/'+competitionId,{status:'eligibility-review',adminUids:['admin']}],['registrationForms/'+formId,{competitionId}], [entryPath,{competitionId,reference:'MWA-R-ABC',createdAt:'2026-11-30T00:00:00Z',competitionPhase:'submission',formTitle:'Photo entry',fields:[{id:'name',label:'Name',type:'text'}],answers:{name:'Example Entrant'},contactVerification:{method:'email',contact:'entrant@example.org'}}]]);
+ const snap=path=>({id:path.split('/').at(-1),exists:records.has(path),data:()=>records.get(path)});
+ const db={doc(path){return {path,id:path.split('/').at(-1),get:async()=>snap(path),collection(name){return collection(path+'/'+name)}}},collection};
+ function collection(path){return {doc(id='audit-1'){return db.doc(path+'/'+id)},orderBy(field,direction){assert.equal(field,'createdAt');assert.equal(direction,'desc');return {limit(max){return {get:async()=>{const docs=[...records.keys()].filter(key=>key.startsWith(path+'/')).slice(0,max).map(snap);return {docs,size:docs.length}}}}}}}}
+ db.runTransaction=async work=>work({get:async ref=>snap(ref.path),update(ref,fields){records.set(ref.path,{...records.get(ref.path),...fields})},create(ref,value){records.set(ref.path,value)}});
+ return {db,records};
+}
+const actor={uid:'admin',email:'admin@muhammadiwelfare.org.au'},canManage=(user,record)=>record.adminUids.includes(user.uid);
+test('competition entries list and detail stay scoped to linked form',async()=>{
+ const {db,records}=harness();const listed=await Review.list(db,competitionId,formId);assert.equal(listed.items.length,1);assert.equal(listed.items[0].review.status,'pending');assert.equal(listed.items[0].answers,undefined);
+ const detail=await Review.detail(db,competitionId,formId,entryId);assert.equal(detail.answers.name,'Example Entrant');assert.equal(detail.verifiedContact.contact,'entrant@example.org');
+ records.set('registrationForms/'+formId,{competitionId:'other'});await assert.rejects(()=>Review.detail(db,competitionId,formId,entryId),error=>error.status===404);
+});
+test('eligibility decision is revision-safe, audited and stage-gated',async()=>{
+ const {db,records}=harness();
+ await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'ineligible',reason:'',revision:0},canManage),error=>error.status===400);
+ const done=await Review.decide(db,actor,{competitionId,formId,id:entryId,status:'eligible',reason:'Evidence reviewed',revision:0},canManage);assert.equal(done.review.revision,1);assert.equal(records.get(entryPath).eligibilityReview.status,'eligible');assert.equal(records.get('auditLog/audit-1').action,'competition.entry_reviewed');
+ await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'pending',reason:'Review again',revision:0},canManage),error=>error.status===409);
+ records.set('competitions/'+competitionId,{status:'results-published',adminUids:['admin']});await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'pending',reason:'Review again',revision:1},canManage),error=>error.status===409);
+});
+test('an unassigned administrator cannot change a competition entry',async()=>{
+ const {db,records}=harness();records.set('competitions/'+competitionId,{status:'eligibility-review',adminUids:['other-admin']});
+ await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'eligible',reason:'',revision:0},canManage),error=>error.status===404);
+ assert.equal(records.get(entryPath).eligibilityReview,undefined);
+});

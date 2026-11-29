@@ -25,7 +25,8 @@ test('entry readiness rejects paid, member-only, team and child entry before the
 test('stage movement follows configured order and stops before unfinished assessment',()=>{
  assert.equal(L.advance(base(),'coming-soon','submission-open',[form()],{now}).to,'submission-open');
  assert.equal(L.advance(base(),'submission-open','submission-closed',[],{now}).to,'submission-closed');
- assert.throws(()=>L.advance(base(),'submission-closed','eligibility-review',[],{now}),/not enabled/);
+ assert.equal(L.advance(base(),'submission-closed','eligibility-review',[],{now}).to,'eligibility-review');
+ assert.throws(()=>L.advance(base(),'eligibility-review','initial-judging',[],{now}),/not enabled/);
  const cancellable={...base(),stages:[...base().stages,'cancelled']};
  assert.throws(()=>L.advance(cancellable,'coming-soon','cancelled',[],{now}),/cancellation reason/);
  assert.equal(L.advance(cancellable,'coming-soon','cancelled',[],{reason:'Withdrawn',now}).to,'cancelled');

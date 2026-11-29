@@ -27,7 +27,7 @@ function publishReadiness(config,forms,now=Date.now()){
  return next;
 }
 function advance(config,current,next,forms,{reason='',now=Date.now()}={}){
- if(!['coming-soon','registration-open','registration-closed','submission-open','submission-closed','cancelled'].includes(next))fault(409,'Assessment and results stages are not enabled yet.');
+ if(!['coming-soon','registration-open','registration-closed','submission-open','submission-closed','eligibility-review','cancelled'].includes(next))fault(409,'Assessment and results stages are not enabled yet.');
  const change=transition(config,current,next,{reason});
  entryReadiness(config,next,forms,now);
  return change;

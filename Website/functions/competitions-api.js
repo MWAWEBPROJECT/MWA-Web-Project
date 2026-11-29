@@ -5,6 +5,7 @@ const {OWNER_EMAIL}=require('./adminAccess');
 const M=require('./competition-model');
 const Public=require('./competition-public');
 const Lifecycle=require('./competition-lifecycle');
+const EntryReview=require('./competition-entry-review');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -31,6 +32,20 @@ async function handle(req,res,{db,getAuth,origins}){
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
    return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate})),more:forms.size>100});
+  }
+  if(path==='/entries'&&req.method==='GET'){
+   const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
+   if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
+   return res.json(await EntryReview.list(db,id,formId,req.query.after||''));
+  }
+  if(path==='/entry'&&req.method==='GET'){
+   const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
+   if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
+   return res.json({entry:await EntryReview.detail(db,id,formId,req.query.entryId)});
+  }
+  if(path==='/entry-decision'&&req.method==='POST'){
+   const id=docId(body.id),result=await EntryReview.decide(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,status:body.status,reason:body.reason,revision:body.revision},canManage);
+   return res.json(result);
   }
   if(path==='/detail'&&req.method==='GET'){
    const snap=await db.doc('competitions/'+docId(req.query.id)).get();if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');return res.json({id:snap.id,...snap.data()});
