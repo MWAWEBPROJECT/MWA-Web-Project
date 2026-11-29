@@ -6,6 +6,8 @@ const {midnight,validDate,publicEvent,eventList}=require('./donation-records');
 const {bumpSourceVersionTx,bumpFormsVersionTx}=require('./insights-state');
 const Poster=require('./registration-poster');
 const Attachment=require('./registration-attachment');
+const CompetitionIdentity=require('./competition-identity');
+const CompetitionAccess=require('./competition-access');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -109,7 +111,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
   tx.set(ref,record);
   tx.create(db.doc('registrationFormVersions/'+id+'/versions/'+String(record.revision)),{formId:id,revision:record.revision,title:record.title,description:record.description,descriptionRuns:record.descriptionRuns,purpose:record.purpose,fields:record.fields,eventId:record.eventId,competitionId:record.competitionId,competitionPhase:record.competitionPhase,expiryDate:record.expiryDate,expiresAt:record.expiresAt,published:record.published,recordedAt:record.updatedAt,recordedBy:actor.uid});
   const publicRef=db.doc('registrationListings/'+id);
-  if(record.published)tx.set(publicRef,listing(record,id));else tx.delete(publicRef);
+  if(record.published&&!record.competitionId)tx.set(publicRef,listing(record,id));else tx.delete(publicRef);
   audit(db,tx,actor,id,record.published?'registration.published':'registration.draft_saved');
   return {form:{id,...record},oldPosterKey:previous?.key&&previous.key!==poster?.key?previous.key:null};
  });}catch(error){
@@ -122,7 +124,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  }
  return {form:saved.form};
 }
-async function submit(db,id,input,ip,attachmentStorage){
+async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  if(!input||!Number.isSafeInteger(input.revision)||typeof input.requestId!=='string'||!/^[A-Za-z0-9_-]{16,80}$/.test(input.requestId)||input.website)throw fault(400,'Reload the form and check your answers.');
  if(!input.answers||typeof input.answers!=='object'||Array.isArray(input.answers)||Buffer.byteLength(JSON.stringify(input.answers))>14000000)throw fault(400,'Check the size and format of your answers.');
  const responseId=hash(id+':'+input.requestId),digest=hash(JSON.stringify({revision:input.revision,answers:input.answers}));
@@ -134,6 +136,8 @@ async function submit(db,id,input,ip,attachmentStorage){
  const form=formBefore.data();
  if(!formBefore.exists||!open(form))throw fault(410,'This form is closed or no longer available.');
  if(form.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
+ let competition=null,identity=null,challengeRef=null,participantRef=null,sessionIdHash=null;
+ if(form.competitionId){({competition,identity,challengeRef,participantRef,sessionIdHash}=await CompetitionAccess.verify(db,form,{proof:input.verification,authorization:competitionSecurity.authorization,getAuth:competitionSecurity.getAuth,secret:competitionSecurity.secret}));}
  if((rateBefore.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
  const errors=(await model).validateAnswers(form.fields,input.answers);
  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
@@ -152,14 +156,23 @@ async function submit(db,id,input,ip,attachmentStorage){
   await db.runTransaction(async tx=>{
    created=false;
    const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
+   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null;
    if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
    const current=formSnap.data();
    if(!formSnap.exists||!open(current))throw fault(410,'This form is closed or no longer available.');
    if(current.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
+   if(competition){
+    const active=competitionSnap?.data(),maxEntries=active?.config?.eligibility?.maxEntries||1;
+    if(!CompetitionIdentity.phaseOpen(active,current.competitionPhase)||!(active.configVersion>0))throw fault(410,'This competition is not accepting entries.');
+    if(challengeRef&&!CompetitionIdentity.challengeValid(challengeSnap?.data(),{competitionId:current.competitionId,phase:current.competitionPhase,method:identity.method,selectedContact:identity.contact,sessionIdHash}))throw fault(403,'Your contact verification expired. Verify again.');
+    if((participantSnap?.data()?.count||0)>=maxEntries)throw fault(409,'The entry limit for this verified contact has been reached.');
+   }
    if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
    const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
    await bumpSourceVersionTx(tx,db,id);
-   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
+   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
+   if(participantRef)tx.set(participantRef,{count:(participantSnap.data()?.count||0)+1,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});
+   if(challengeRef)tx.update(challengeRef,{status:'consumed',consumedAt:Date.now()});
    tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
    created=true;
   });
@@ -181,7 +194,7 @@ async function page(collection,query,after){
  const snap=await query.limit(51).get(),docs=snap.docs.slice(0,50);
  return {docs,next:snap.size>50?docs.at(-1).id:null};
 }
-async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorage}){
+async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorage,competitionSecret}){
  try{
   const path=req.path.replace(/^\/api\/registrations/,'').replace(/\/$/,'')||'/';
   if(req.method!=='GET'&&(!origins.has(req.get('Origin'))||!req.is('application/json')))throw fault(403,'Use the MWA website to submit this request.');
@@ -193,7 +206,7 @@ async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorag
   const publicMatch=/^\/([a-f0-9-]{36})(\/submit|\/poster)?$/.exec(path);
   if(publicMatch){
    const [,id,action]=publicMatch;
-   if(action==='/submit'&&req.method==='POST')return res.status(201).json(await submit(db,id,req.body,req.ip||'unknown',attachmentStorage));
+   if(action==='/submit'&&req.method==='POST')return res.status(201).json(await submit(db,id,req.body,req.ip||'unknown',attachmentStorage,{authorization:req.get('Authorization'),getAuth,secret:competitionSecret}));
    if(action==='/poster'&&req.method==='GET'){
     const ref=db.doc('registrationForms/'+id),before=await ref.get(),form=before.data();
     if(!before.exists||!open(form)||!form.poster?.key)throw fault(404,'Poster is not available.');
@@ -204,6 +217,7 @@ async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorag
    if(!action&&req.method==='GET'){
     const snap=await db.doc('registrationForms/'+id).get(),form=snap.data();
     if(!snap.exists||!open(form))throw fault(410,'This form is closed or no longer available.');
+    if(form.competitionId)await CompetitionAccess.verify(db,form,{proof:req.query,authorization:req.get('Authorization'),getAuth,secret:competitionSecret});
     let event=null;if(form.eventId){const linked=await db.doc('events/'+form.eventId).get();event=publicEvent(linked.data(),form.eventId);}
     return res.json({form:{...listing(form,id),...(form.poster?{poster:{size:form.poster.size,alt:form.poster.alt||''}}:{}),purpose:form.purpose,fields:form.fields,revision:form.revision,event}});
    }

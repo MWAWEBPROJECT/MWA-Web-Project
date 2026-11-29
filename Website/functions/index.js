@@ -2,6 +2,7 @@ const {resolveAdmin}=require('./moduleAccess');
 const {initializeApp}=require('firebase-admin/app');
 const {getFirestore}=require('firebase-admin/firestore');
 const {getAuth}=require('firebase-admin/auth');
+const {getAppCheck}=require('firebase-admin/app-check');
 const {onRequest}=require('firebase-functions/v2/https');
 const {defineSecret}=require('firebase-functions/params');
 const {validateContent}=require('./validateContent');
@@ -13,6 +14,7 @@ const origins=new Set(['https://refreshed.muhammadiwelfare.org.au','https://mwa-
 async function editorFor(req,moduleId='website-cms'){try{const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)return null;const token=await getAuth().verifyIdToken(match[1],true);return await resolveAdmin(db,token.uid,token,moduleId)}catch{return null}}
 
 const posterAccessKey=defineSecret('MWA_R2_ACCESS_KEY_ID'),posterSecretKey=defineSecret('MWA_R2_SECRET_ACCESS_KEY');
+const competitionOtpKey=defineSecret('BOOKING_OTP_HMAC_KEY');
 const galleryAccessKey=defineSecret('MWA_GALLERY_R2_ACCESS_KEY_ID'),gallerySecretKey=defineSecret('MWA_GALLERY_R2_SECRET_ACCESS_KEY');
 exports.galleryUploadApi=onRequest({region:'australia-southeast1',memory:'1GiB',concurrency:1,maxInstances:2,timeoutSeconds:120,secrets:[galleryAccessKey,gallerySecretKey]},async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
@@ -22,7 +24,7 @@ exports.galleryUploadApi=onRequest({region:'australia-southeast1',memory:'1GiB',
  try{return await require('./gallery-api').handle(req,res,{db,editorFor,origins});}
  catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Gallery upload is temporarily unavailable.'});}
 });
-exports.websiteCmsApi=onRequest({region:'australia-southeast1',maxInstances:3,secrets:[posterAccessKey,posterSecretKey,galleryAccessKey,gallerySecretKey]},async(req,res)=>{
+exports.websiteCmsApi=onRequest({region:'australia-southeast1',maxInstances:3,secrets:[posterAccessKey,posterSecretKey,galleryAccessKey,gallerySecretKey,competitionOtpKey]},async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  const origin=req.get('Origin');if(origin&&origins.has(origin)){res.set('Access-Control-Allow-Origin',origin);res.set('Vary','Origin');res.set('Access-Control-Allow-Headers','Authorization, Content-Type');res.set('Access-Control-Allow-Methods','GET, PUT, POST, PATCH, OPTIONS')}
  if(req.method==='OPTIONS')return res.status(origin&&origins.has(origin)?204:403).end();
@@ -33,7 +35,8 @@ exports.websiteCmsApi=onRequest({region:'australia-southeast1',maxInstances:3,se
   if(/^\/api\/insights-detail(?:\/|$)/.test(req.path))return require('./insights-detail-api').handle(req,res,{db,getAuth,origins});
   if(/^\/api\/site-images(?:\/|$)/.test(req.path)){try{return await require('./site-images').handle(req,res,{db,editorFor,origins});}catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Photograph storage is temporarily unavailable.'});}}
   if(req.path==='/api/youtube-feed'&&req.method==='GET')return require('./youtube-feed').serve(db,res);
-  if(/^\/api\/registrations(?:\/|$)/.test(req.path))return require('./registrations-api').handle(req,res,{db,getAuth,origins});
+  if(/^\/api\/registrations(?:\/|$)/.test(req.path))return require('./registrations-api').handle(req,res,{db,getAuth,origins,competitionSecret:competitionOtpKey.value()});
+  if(/^\/api\/competitions\/verify(?:\/|$)/.test(req.path))return require('./competition-verification').handle(req,res,{db,getAuth,origins,secret:competitionOtpKey.value(),verifyAppCheck:async token=>{if(!token)throw Object.assign(Error('Refresh the page to complete the MWA security check.'),{status:403});try{await getAppCheck().verifyToken(token)}catch{throw Object.assign(Error('The MWA security check could not be verified.'),{status:403})}},sendEmail:mail=>require('./enquiries-gmail').sendServiceNotice(db,mail)});
   if(/^\/api\/competitions(?:\/|$)/.test(req.path))return require('./competitions-api').handle(req,res,{db,getAuth,origins});
   if(/^\/api\/niaz(?:\/|$)/.test(req.path))return require('./niaz-api').handle(req,res,{db,getAuth,origins});
   if(/^\/api\/enquiries(?:\/|$)/.test(req.path))return require('./enquiries-api').handle(req,res,{db,getAuth,origins});

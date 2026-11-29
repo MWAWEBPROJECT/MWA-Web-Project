@@ -4,6 +4,7 @@ const sharp=require('sharp');
 const {randomUUID,createHash}=require('node:crypto');
 const Attachment=require('./registration-attachment');
 const Registration=require('./registrations-api');
+const CompetitionIdentity=require('./competition-identity');
 
 function memoryDb(formId,form){
  const records=new Map([['registrationForms/'+formId,form]]);
@@ -68,4 +69,29 @@ test('an optional cleared image does not require an upload',async()=>{
  const responseId=createHash('sha256').update(formId+':'+input.requestId).digest('hex');
  const saved=records.get('registrationForms/'+formId+'/responses/'+responseId);
  assert.equal(saved.answers.design,null);assert.deepEqual(saved.attachments,{});
+});
+
+test('competition entry requires verified stage-scoped contact and enforces entry limit',async()=>{
+ const formId=randomUUID(),secret='c'.repeat(48),sessionId='abcdefghijklmnop',challengeId='A'.repeat(43),form={published:true,expiresAt:'2099-01-01T00:00:00.000Z',revision:1,title:'Competition entry',purpose:'Judge entries',eventId:'',competitionId:'contest',competitionPhase:'submission',fields:[{id:'name',type:'text',label:'Name',required:true,description:'',options:[],terms:'',showWhen:null}]};
+ const {db,records}=memoryDb(formId,form),input={revision:1,requestId:randomUUID(),answers:{name:'Visitor'}};
+ records.set('competitions/contest',{publicVisibility:true,status:'submission-open',configVersion:1,config:{fees:{entry:0,registration:0},eligibility:{maxEntries:1},schedule:{submissionOpen:'2026-01-01T00:00:00.000Z',submissionClose:'2099-01-01T00:00:00.000Z'}}});
+ const proof={challengeId,sessionId},challengePath='_competitionVerificationChallenges/'+challengeId;
+ records.set(challengePath,{purpose:'competition-entry',competitionId:'contest',phase:'submission',method:'email',contact:'visitor@example.com',sessionIdHash:CompetitionIdentity.sessionHash(sessionId),status:'verified',verifiedAt:Date.now(),expiresAt:Date.now()+60000});
+ await assert.rejects(Registration.submit(db,formId,input,'visitor',null,{secret}),error=>error.status===403);
+ const submitted=await Registration.submit(db,formId,{...input,verification:proof},'visitor',null,{secret});assert.match(submitted.reference,/^MWA-R-/);
+ const responseId=createHash('sha256').update(formId+':'+input.requestId).digest('hex'),saved=records.get('registrationForms/'+formId+'/responses/'+responseId);
+ assert.equal(saved.contactVerification.contact,'visitor@example.com');assert.equal(saved.competitionConfigVersion,1);
+ assert.equal(records.get(challengePath).status,'consumed');
+ assert.equal((await Registration.submit(db,formId,{...input,verification:proof},'visitor',null,{secret})).reference,submitted.reference);
+ await assert.rejects(Registration.submit(db,formId,{...input,requestId:randomUUID()},'visitor',null,{secret,authorization:'Bearer valid',getAuth:()=>({verifyIdToken:async()=>({email:'visitor@example.com',email_verified:true})})}),error=>error.status===409);
+});
+
+test('competition questions stay hidden until contact verification',async()=>{
+ const formId=randomUUID(),secret='d'.repeat(48),sessionId='abcdefghijklmnop',challengeId='B'.repeat(43),form={published:true,expiresAt:'2099-01-01T00:00:00.000Z',revision:1,title:'Private questions',purpose:'Assess entries',eventId:'',competitionId:'contest',competitionPhase:'submission',fields:[{id:'secretQuestion',type:'text',label:'Question for entrants',required:true,description:'',options:[],terms:'',showWhen:null}]};
+ const {db,records}=memoryDb(formId,form);
+ records.set('competitions/contest',{publicVisibility:true,status:'submission-open',configVersion:1,config:{fees:{entry:0,registration:0},eligibility:{maxEntries:1},schedule:{submissionOpen:'2026-01-01T00:00:00.000Z',submissionClose:'2099-01-01T00:00:00.000Z'}}});
+ records.set('_competitionVerificationChallenges/'+challengeId,{purpose:'competition-entry',competitionId:'contest',phase:'submission',method:'email',contact:'visitor@example.com',sessionIdHash:CompetitionIdentity.sessionHash(sessionId),status:'verified',verifiedAt:Date.now(),expiresAt:Date.now()+60000});
+ async function get(query){let status=200,body;const res={status(code){status=code;return this},json(value){body=value;return this}};await Registration.handle({path:'/api/registrations/'+formId,method:'GET',query,get:()=>''},res,{db,origins:new Set(),competitionSecret:secret});return {status,body}}
+ const unverified=await get({});assert.equal(unverified.status,403);assert.equal(JSON.stringify(unverified.body).includes('Question for entrants'),false);
+ const verified=await get({challengeId,sessionId});assert.equal(verified.status,200);assert.equal(verified.body.form.fields[0].label,'Question for entrants');
 });

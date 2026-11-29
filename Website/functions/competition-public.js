@@ -1,4 +1,5 @@
 'use strict';
+const Identity=require('./competition-identity');
 const visible=record=>record?.publicVisibility===true&&record.status!=='draft';
 function summary(id,record){
  const c=record.config||{};
@@ -6,7 +7,7 @@ function summary(id,record){
 }
 function detail(id,record){
  const c=record.config||{};
- return {...summary(id,record),timezone:c.timezone||'Australia/Sydney',bannerUrl:c.bannerUrl||'',instructions:c.instructions||'',contactEmail:c.contactEmail||'',faq:(c.faq||[]).map(({question,answer})=>({question,answer})),schedule:c.schedule||{},eligibility:{audience:c.eligibility?.audience||'public',geography:c.eligibility?.geography||'',minAge:c.eligibility?.minAge??null,maxAge:c.eligibility?.maxAge??null,teamMode:c.eligibility?.teamMode||'individual',customRules:c.eligibility?.customRules||''},categories:(c.categories||[]).map(({id,name})=>({id,name})),prizes:(c.prizes||[]).map(({name,type,value,conditions})=>({name,type,value,conditions})),terms:c.terms||'',method:c.method||'online-submission'};
+ return {...summary(id,record),bannerUrl:c.bannerUrl||'',instructions:c.instructions||'',contactEmail:c.contactEmail||'',faq:(c.faq||[]).map(({question,answer})=>({question,answer})),schedule:c.schedule||{},eligibility:{audience:c.eligibility?.audience||'public',geography:c.eligibility?.geography||'',minAge:c.eligibility?.minAge??null,maxAge:c.eligibility?.maxAge??null,teamMode:c.eligibility?.teamMode||'individual',customRules:c.eligibility?.customRules||''},categories:(c.categories||[]).map(({id,name})=>({id,name})),prizes:(c.prizes||[]).map(({name,type,value,conditions})=>({name,type,value,conditions})),terms:c.terms||'',method:c.method||'online-submission'};
 }
 async function list(db){
  const snap=await db.collection('competitions').where('publicVisibility','==',true).limit(101).get();
@@ -15,6 +16,8 @@ async function list(db){
 async function get(db,slug){
  if(typeof slug!=='string'||!/^[a-z0-9-]{1,100}$/.test(slug))return null;
  const snap=await db.collection('competitions').where('slug','==',slug).limit(1).get(),doc=snap.docs[0];
- return doc&&visible(doc.data())?detail(doc.id,doc.data()):null;
+ if(!doc||!visible(doc.data()))return null;
+ const competition=doc.data(),forms=competition.configVersion>0?(await db.collection('registrationForms').where('competitionId','==',doc.id).limit(31).get()).docs.filter(row=>row.data().published===true&&Identity.phaseOpen(competition,row.data().competitionPhase)).map(row=>({id:row.id,title:row.data().title,phase:row.data().competitionPhase,expiryDate:row.data().expiryDate})).slice(0,30):[];
+ return {...detail(doc.id,competition),forms};
 }
 module.exports={visible,summary,detail,list,get};

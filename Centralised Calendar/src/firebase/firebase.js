@@ -9,7 +9,7 @@ export const firebaseConfigured = !!firebaseConfig.apiKey && firebaseConfig.apiK
 
 const app = initializeApp(firebaseConfig);
 const appCheckKey=import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
-if(appCheckKey)initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(appCheckKey),isTokenAutoRefreshEnabled:true});
+export const appCheck=appCheckKey?initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(appCheckKey),isTokenAutoRefreshEnabled:true}):null;
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
