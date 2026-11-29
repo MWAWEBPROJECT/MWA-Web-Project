@@ -1,7 +1,7 @@
 import AdminBackButton from '@calendar/components/AdminBackButton.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {registrationApi,expiryLabel,isFormOpen} from './registration-client.js';
-import {validateAnswers} from '../functions/registration-model.mjs';
+import {validateAnswers,fieldVisible} from '../functions/registration-model.mjs';
 import RegistrationFields from './RegistrationFields.jsx';
 import {RegistrationIntroduction} from './RegistrationIntroduction.jsx';
 import RegistrationPoster from './RegistrationPoster.jsx';
@@ -69,7 +69,7 @@ export default function Registrations(){
  {form.event&&<p>Linked event: {shared?form.event.title:<a className="text-link" href={'/calendar/?date='+new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(form.event.startAt))}>{form.event.title}</a>}</p>}
  <p className="registration-purpose">{form.purpose}</p><p>Responses are private to authorised MWA Form Builder administrators. No sign-in is required.</p>
  {!isFormOpen(form,time)?<p role="status">This form has expired and no longer accepts responses.</p>
- :<form onSubmit={submit} noValidate><fieldset disabled={busy}><legend className="registration-sr-only">Your answers</legend><p>Fields marked * are required.</p><RegistrationFields fields={form.fields} answers={answers} errors={errors} onChange={(key,value)=>setAnswers(current=>({...current,[key]:value}))}/>
+ :<form onSubmit={submit} noValidate><fieldset disabled={busy}><legend className="registration-sr-only">Your answers</legend><p>Fields marked * are required.</p><RegistrationFields fields={form.fields} answers={answers} errors={errors} onChange={(key,value)=>setAnswers(current=>{const next={...current,[key]:value};for(const field of form.fields)if(!fieldVisible(field,next))delete next[field.id];return next})}/>
  <label className="registration-honeypot" aria-hidden="true">Leave this blank<input ref={honeypot} tabIndex={-1} autoComplete="off" name="website"/></label>
  <button type="button" className="btn alt" disabled={busy} onClick={()=>{setAnswers({});setErrors({});setError('');}}>Clear</button><button type="button" className="btn alt" disabled={busy} onClick={()=>{if(confirm('Cancel this response? Unsaved answers will be lost.'))location.assign('/registrations/');}}>Cancel</button><button className="btn" type="submit">{busy?'Submitting...':'Submit response'}</button></fieldset></form>}</>}
  </>}

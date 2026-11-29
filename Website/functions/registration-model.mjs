@@ -4,7 +4,7 @@ export const FIELD_TYPES = [
   ['text', 'Short answer'], ['textarea', 'Long answer'], ['email', 'Email'],
   ['phone', 'Phone'], ['number', 'Number'], ['date', 'Date'],
   ['select', 'Dropdown'], ['radio', 'Multiple choice'], ['checkboxes', 'Checkboxes'],
-  ['consent', 'Consent'],
+  ['consent', 'Consent'], ['image', 'Image upload'],
 ];
 const standard = [
   {id:'name', label:'Full name', type:'text', required:true},
@@ -26,7 +26,7 @@ export function templateFields(template) {
     .map(field=>({...field, description:'', options:[], terms:''}));
 }
 export function makeField(type, id) {
-  return {id,type,label:type==='consent'?'Agreement':'New question',description:'',terms:'',
+  return {id,type,label:type==='consent'?'Agreement':'New question',description:'',terms:'',showWhen:null,
     required:type==='consent',options:['select','radio','checkboxes'].includes(type)?['Option 1','Option 2']:[]};
 }
 export function consentLast(fields) {
@@ -83,7 +83,8 @@ export function cleanFields(fields) {
     if(!field||typeof field!=='object'||typeof field.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(field.id)||['__proto__','prototype','constructor'].includes(field.id)||ids.has(field.id))throw Error('Question identifiers must be unique and valid.');
     ids.add(field.id);
     if(!FIELD_TYPES.some(([type])=>type===field.type)||typeof field.required!=='boolean')throw Error('Choose a supported question type and required setting.');
-    const clean={id:field.id,type:field.type,label:text(field.label,200,true),description:text(field.description??'',500),required:field.required,options:[],terms:''};
+    const clean={id:field.id,type:field.type,label:text(field.label,200,true),description:text(field.description??'',500),required:field.required,options:[],terms:'',showWhen:null};
+    if(field.showWhen!=null){if(!field.showWhen||typeof field.showWhen!=='object'||Array.isArray(field.showWhen)||typeof field.showWhen.fieldId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(field.showWhen.fieldId))throw Error('Choose a valid earlier question for the condition.');clean.showWhen={fieldId:field.showWhen.fieldId,equals:text(field.showWhen.equals,200,true)};}
     if(['select','radio','checkboxes'].includes(field.type)){
       if(!Array.isArray(field.options)||field.options.length<2||field.options.length>20)throw Error('Choice questions need 2 to 20 different options.');
       clean.options=field.options.map(option=>text(option,100,true));
@@ -95,17 +96,23 @@ export function cleanFields(fields) {
     }
     return clean;
   });
-  return consentLast(result);
+  if(result.filter(field=>field.type==='image').length>2)throw Error('A form may have at most two image upload questions.');
+  const ordered=consentLast(result);
+  for(const [index,field] of ordered.entries())if(field.showWhen&&!ordered.slice(0,index).some(previous=>previous.id===field.showWhen.fieldId&&['select','radio','checkboxes'].includes(previous.type)&&previous.options.includes(field.showWhen.equals)))throw Error('Conditions must match a choice from an earlier question.');
+  return ordered;
 }
+export function fieldVisible(field,answers){const condition=field.showWhen;if(!condition)return true;const answer=answers?.[condition.fieldId];return Array.isArray(answer)?answer.includes(condition.equals):answer===condition.equals;}
 export function validateAnswers(fields, answers) {
   const errors={};
   if(!answers||typeof answers!=='object'||Array.isArray(answers))return {form:'Check your answers.'};
   if(Object.keys(answers).some(id=>!fields.some(field=>field.id===id)))errors.form='The questions changed. Reload this form.';
   for(const field of fields){
     const value=Object.hasOwn(answers,field.id)?answers[field.id]:undefined;
+    if(!fieldVisible(field,answers)){if(value!==undefined&&value!==null&&value!==''&&value!==false&&!(Array.isArray(value)&&!value.length))errors[field.id]='This question is hidden for the selected answer.';continue;}
     const empty=value==null||value===false||(typeof value==='string'&&!value.trim())||(Array.isArray(value)&&!value.length);
     if(empty){if(field.required)errors[field.id]='This answer is required.';continue;}
     if(field.type==='consent'){if(value!==true)errors[field.id]='Select this checkbox to agree.';continue;}
+    if(field.type==='image'){const fresh=value&&typeof value==='object'&&!Array.isArray(value)&&typeof value.name==='string'&&value.name.length<=160&&['image/jpeg','image/png','image/webp'].includes(value.type)&&typeof value.data==='string'&&value.data.length<=6990512;const saved=value&&typeof value==='object'&&typeof value.fileId==='string'&&/^[a-f0-9]{64}$/.test(value.fileId)&&typeof value.name==='string';if(!fresh&&!saved)errors[field.id]='Choose a PNG, JPEG or WebP image up to 5 MB.';continue;}
     if(field.type==='checkboxes'){
       if(!Array.isArray(value)||value.length>field.options.length||new Set(value).size!==value.length||value.some(option=>!field.options.includes(option)))errors[field.id]='Choose only listed options.';
       continue;

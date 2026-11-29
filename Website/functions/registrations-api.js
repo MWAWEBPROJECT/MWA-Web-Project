@@ -5,6 +5,7 @@ const {OWNER_EMAIL}=require('./adminAccess');
 const {midnight,validDate,publicEvent,eventList}=require('./donation-records');
 const {bumpSourceVersionTx,bumpFormsVersionTx}=require('./insights-state');
 const Poster=require('./registration-poster');
+const Attachment=require('./registration-attachment');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -33,7 +34,7 @@ function exportCutoff(value){
  return value;
 }
 function responseData(id,data){
- const {digest,originalAnswers,...response}=data;
+ const {digest,originalAnswers,attachments,...response}=data;
  return {id,...response};
 }
 async function editResponse(db,formId,responseId,input,actor){
@@ -45,7 +46,7 @@ async function editResponse(db,formId,responseId,input,actor){
   if(!snap.exists)throw fault(404,'Response not found.');
   const current=snap.data();
   if((current.editRevision||0)!==input.editRevision)throw fault(409,'This response changed. Reload responses before editing it again.');
-  for(const field of current.fields)if(field.type==='consent'&&JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id]))throw fault(400,'Submitted consent cannot be changed by an admin.');
+  for(const field of current.fields)if(['consent','image'].includes(field.type)&&JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id]))throw fault(400,'Submitted consent and attachments cannot be changed by an admin.');
   const errors=(await model).validateAnswers(current.fields,input.answers);
   if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
   const changedFields=current.fields.filter(field=>JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id])).map(field=>field.id);
@@ -105,6 +106,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
   if(!current.exists)await bumpFormsVersionTx(tx,db);
   if(uploadIntent)tx.delete(uploadIntent);
   tx.set(ref,record);
+  tx.create(db.doc('registrationFormVersions/'+id+'/versions/'+String(record.revision)),{formId:id,revision:record.revision,title:record.title,description:record.description,descriptionRuns:record.descriptionRuns,purpose:record.purpose,fields:record.fields,eventId:record.eventId,competitionId:record.competitionId,expiryDate:record.expiryDate,expiresAt:record.expiresAt,published:record.published,recordedAt:record.updatedAt,recordedBy:actor.uid});
   const publicRef=db.doc('registrationListings/'+id);
   if(record.published)tx.set(publicRef,listing(record,id));else tx.delete(publicRef);
   audit(db,tx,actor,id,record.published?'registration.published':'registration.draft_saved');
@@ -119,29 +121,55 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  }
  return {form:saved.form};
 }
-async function submit(db,id,input,ip){
+async function submit(db,id,input,ip,attachmentStorage){
  if(!input||!Number.isSafeInteger(input.revision)||typeof input.requestId!=='string'||!/^[A-Za-z0-9_-]{16,80}$/.test(input.requestId)||input.website)throw fault(400,'Reload the form and check your answers.');
- if(!input.answers||typeof input.answers!=='object'||Array.isArray(input.answers)||Buffer.byteLength(JSON.stringify(input.answers))>80000)throw fault(400,'Check the size and format of your answers.');
+ if(!input.answers||typeof input.answers!=='object'||Array.isArray(input.answers)||Buffer.byteLength(JSON.stringify(input.answers))>14000000)throw fault(400,'Check the size and format of your answers.');
  const responseId=hash(id+':'+input.requestId),digest=hash(JSON.stringify({revision:input.revision,answers:input.answers}));
  const formRef=db.doc('registrationForms/'+id),ref=formRef.collection('responses').doc(responseId);
  const rateRef=db.doc('_registrationRateLimits/'+hash(ip+':'+Math.floor(Date.now()/900000)));
  const reference='MWA-R-'+responseId.slice(0,12).toUpperCase();
- await db.runTransaction(async tx=>{
-  const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
-  if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
-  const form=formSnap.data();
-  if(!formSnap.exists||!open(form))throw fault(410,'This form is closed or no longer available.');
-  if(form.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
-  const errors=(await model).validateAnswers(form.fields,input.answers);
-  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
-  if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
-  const answers=Object.fromEntries(form.fields.filter(field=>Object.hasOwn(input.answers,field.id)).map(field=>[field.id,input.answers[field.id]]));
-  await bumpSourceVersionTx(tx,db,id);
-  tx.create(ref,{reference,digest,answers,fields:form.fields,formTitle:form.title,purpose:form.purpose,eventId:form.eventId,revision:form.revision,createdAt:new Date().toISOString()});
-  tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
- });
- return {reference};
+ const [formBefore,existingBefore,rateBefore]=await Promise.all([formRef.get(),ref.get(),rateRef.get()]);
+ if(existingBefore.exists){if(existingBefore.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return {reference};}
+ const form=formBefore.data();
+ if(!formBefore.exists||!open(form))throw fault(410,'This form is closed or no longer available.');
+ if(form.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
+ if((rateBefore.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
+ const errors=(await model).validateAnswers(form.fields,input.answers);
+ if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
+ const imageFields=form.fields.filter(field=>field.type==='image'&&input.answers[field.id]!=null&&input.answers[field.id]!=='');
+ if(imageFields.length>2||imageFields.some(field=>typeof input.answers[field.id]?.data!=='string'))throw fault(400,'Choose up to two image uploads for this form.');
+ const safeAnswers={...input.answers},attachments={},uploaded=[];
+ const store=imageFields.length?(attachmentStorage||Attachment.storage()):null;
+ try{
+  for(const field of imageFields){
+   const prepared=await Attachment.prepare(input.answers[field.id]),objectKey=Attachment.key(id,responseId,field.id);
+   await store.put(objectKey,prepared);uploaded.push(objectKey);
+   attachments[field.id]={key:objectKey,digest:prepared.digest,name:prepared.name,type:prepared.type,size:prepared.size};
+   safeAnswers[field.id]={fileId:prepared.digest,name:prepared.name,type:prepared.type,size:prepared.size,width:prepared.width,height:prepared.height};
+  }
+  let created=false;
+  await db.runTransaction(async tx=>{
+   created=false;
+   const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
+   if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
+   const current=formSnap.data();
+   if(!formSnap.exists||!open(current))throw fault(410,'This form is closed or no longer available.');
+   if(current.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
+   if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
+   const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
+   await bumpSourceVersionTx(tx,db,id);
+   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
+   tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
+   created=true;
+  });
+  if(!created&&store)for(const objectKey of uploaded)try{await store.remove(objectKey)}catch(cleanupError){console.error('Registration duplicate attachment cleanup pending:',cleanupError.name)};
+  return {reference};
+ }catch(error){
+  if(store)for(const objectKey of uploaded)try{await store.remove(objectKey)}catch(cleanupError){console.error('Registration attachment cleanup pending:',cleanupError.name);}
+  throw error;
+ }
 }
+
 async function page(collection,query,after){
  if(after){
   if(typeof after!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(after))throw fault(400,'Invalid page reference.');
@@ -152,7 +180,7 @@ async function page(collection,query,after){
  const snap=await query.limit(51).get(),docs=snap.docs.slice(0,50);
  return {docs,next:snap.size>50?docs.at(-1).id:null};
 }
-async function handle(req,res,{db,getAuth,origins,posterStorage}){
+async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorage}){
  try{
   const path=req.path.replace(/^\/api\/registrations/,'').replace(/\/$/,'')||'/';
   if(req.method!=='GET'&&(!origins.has(req.get('Origin'))||!req.is('application/json')))throw fault(403,'Use the MWA website to submit this request.');
@@ -164,7 +192,7 @@ async function handle(req,res,{db,getAuth,origins,posterStorage}){
   const publicMatch=/^\/([a-f0-9-]{36})(\/submit|\/poster)?$/.exec(path);
   if(publicMatch){
    const [,id,action]=publicMatch;
-   if(action==='/submit'&&req.method==='POST')return res.status(201).json(await submit(db,id,req.body,req.ip||'unknown'));
+   if(action==='/submit'&&req.method==='POST')return res.status(201).json(await submit(db,id,req.body,req.ip||'unknown',attachmentStorage));
    if(action==='/poster'&&req.method==='GET'){
     const ref=db.doc('registrationForms/'+id),before=await ref.get(),form=before.data();
     if(!before.exists||!open(form)||!form.poster?.key)throw fault(404,'Poster is not available.');
@@ -207,6 +235,15 @@ async function handle(req,res,{db,getAuth,origins,posterStorage}){
    const f=(await db.doc('registrationForms/'+permittedRoute[1]).get()).data();if(!V.permitted(actor.grant,permittedRoute[1],f))throw fault(403,'This form is not assigned to you.');
   }
 
+  const adminFile=/^\/admin\/([a-f0-9-]{36})\/responses\/([a-f0-9]{64})\/files\/([A-Za-z0-9_-]{1,128})$/.exec(path);
+  if(adminFile&&req.method==='GET'){
+   if(actor.viewer)throw fault(403,'Form Builder access is required.');
+   const [,formId,responseId,fieldId]=adminFile,doc=await db.doc('registrationForms/'+formId+'/responses/'+responseId).get(),file=doc.data()?.attachments?.[fieldId];
+   if(!doc.exists||!file)throw fault(404,'Attachment not found.');
+   const bytes=await (attachmentStorage||Attachment.storage()).get(file.key);
+   res.set('Cache-Control','private, no-store');res.set('X-Content-Type-Options','nosniff');res.set('Content-Type','application/octet-stream');res.set('Content-Disposition','attachment; filename="mwa-submission-image"');
+   return res.send(bytes);
+  }
   const adminPoster=/^\/admin\/([a-f0-9-]{36})\/poster$/.exec(path);
   if(adminPoster&&req.method==='GET'){
    const ref=db.doc('registrationForms/'+adminPoster[1]),before=await ref.get(),form=before.data();

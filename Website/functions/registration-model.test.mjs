@@ -40,3 +40,16 @@ test('answers enforce required fields, actual value types, choice allowlists and
  }
  assert.ok(validateAnswers(fields,[]).form);
 });
+
+test('conditional questions require an earlier choice and reject hidden submitted answers',()=>{
+ const fields=cleanFields([
+  {...makeField('radio','minor'),label:'Under 18?',options:['Yes','No'],required:true},
+  {...makeField('text','guardian'),label:'Guardian name',required:true,showWhen:{fieldId:'minor',equals:'Yes'}},
+ ]);
+ assert.deepEqual(validateAnswers(fields,{minor:'No'}),{});
+ assert.deepEqual(validateAnswers(fields,{minor:'Yes',guardian:'Parent'}),{});
+ assert.equal(validateAnswers(fields,{minor:'Yes'}).guardian,'This answer is required.');
+ assert.match(validateAnswers(fields,{minor:'No',guardian:'Parent'}).guardian,/hidden/);
+ assert.throws(()=>cleanFields([{...fields[1]},fields[0]]),/earlier/);
+ assert.throws(()=>cleanFields([{...fields[0]},{...fields[1],showWhen:{fieldId:'minor',equals:'Maybe'}}]),/match a choice/);
+});

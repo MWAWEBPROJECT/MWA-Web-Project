@@ -24,6 +24,8 @@ test('form saves normalize legacy introductions and persist validated rich-text 
  const runs=[{text:'Welcome ',bold:false},{text:'everyone',bold:true}],id=randomUUID();
  const saved=await A.save(db,id,{...base,descriptionRuns:runs},actor);
  assert.deepEqual(saved.form.descriptionRuns,runs);
+ assert.deepEqual(records.get('registrationFormVersions/'+id+'/versions/1').fields,saved.form.fields);
+ assert.equal(records.get('registrationFormVersions/'+id+'/versions/1').published,true);
  assert.equal(saved.form.description,'Welcome everyone');
  assert.deepEqual(records.get('registrationListings/'+id).descriptionRuns,runs);
  const legacy=await A.save(db,randomUUID(),{...base,description:'  Plain text  ',published:false},actor);
