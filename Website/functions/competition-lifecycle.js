@@ -9,7 +9,6 @@ function entryReadiness(config,stage,forms,now=Date.now()){
  if(config.method!=='online-submission')fault(409,'This participation method needs its own entry workflow before opening.');
  if(config.eligibility.audience==='members'||config.eligibility.membershipVerification)fault(409,'Membership verification is not ready for competition entries.');
  if(config.eligibility.teamMode!=='individual')fault(409,'Team registration is not ready for competition entries.');
- if(config.eligibility.minAge!=null||config.eligibility.maxAge!=null||config.eligibility.guardianConsent)fault(409,'Age and guardian eligibility checks are not ready for competition entries.');
  if(config.fees.registration>0||config.fees.entry>0||config.fees.categoryFees.some(row=>row.amount>0))fault(409,'Paid competition entries require the shared live payment workflow.');
  const open=phase==='registration'?config.schedule.registrationOpen:config.schedule.submissionOpen;
  const close=phase==='registration'?config.schedule.registrationClose:config.schedule.submissionClose;

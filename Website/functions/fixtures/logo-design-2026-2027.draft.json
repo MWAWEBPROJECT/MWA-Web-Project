@@ -34,10 +34,7 @@
     "registration": [
       {"id":"fullName","type":"text","label":"Full name","required":true},
       {"id":"email","type":"email","label":"Email address","required":true},
-      {"id":"mobile","type":"phone","label":"Mobile number","required":true},
-      {"id":"isMinor","type":"radio","label":"Are you under 18?","required":true,"options":["Yes","No"]},
-      {"id":"guardianName","type":"text","label":"Parent or guardian name","required":true,"showWhen":{"fieldId":"isMinor","equals":"Yes"}},
-      {"id":"guardianConsent","type":"consent","label":"Parent or guardian consent","required":true,"showWhen":{"fieldId":"isMinor","equals":"Yes"}}
+      {"id":"mobile","type":"phone","label":"Mobile number","required":true}
     ],
     "submission": [
       {"id":"entry","type":"image","label":"Your logo design","required":true,"helpText":"Digital and scanned hand-drawn artwork accepted."},

@@ -85,6 +85,7 @@ service cloud.firestore {
     match /registrationFormVersions/{path=**} { allow read, write: if false; }
     // Competition drafts, templates and future participant records are API-only.
     match /_competitionVerificationChallenges/{path=**} { allow read, write: if false; }
+    match /_competitionGuardianChallenges/{path=**} { allow read, write: if false; }
     match /_competitionVerificationLimits/{path=**} { allow read, write: if false; }
     match /_competitionParticipantIndex/{path=**} { allow read, write: if false; }
     match /competitions/{path=**} { allow read, write: if false; }

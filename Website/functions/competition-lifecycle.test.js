@@ -12,15 +12,15 @@ test('public publication starts only at the configured safe stage',()=>{
  assert.equal(L.publishReadiness(direct,[form()],now),'submission-open');
  assert.throws(()=>L.publishReadiness({...base(),terms:''},[],now),/terms/);
 });
-test('entry readiness rejects paid, member-only, team and child entry before their workflows exist',()=>{
+test('entry readiness rejects paid, member-only and team entries while allowing supported age rules',()=>{
  assert.doesNotThrow(()=>L.entryReadiness(base(),'submission-open',[form()],now));
  assert.throws(()=>L.entryReadiness({...base(),fees:{...base().fees,entry:5}},'submission-open',[form()],now),/Paid/);
  assert.throws(()=>L.entryReadiness({...base(),eligibility:{...base().eligibility,audience:'members'}},'submission-open',[form()],now),/Membership/);
  assert.throws(()=>L.entryReadiness(base(),'submission-open',[],now),/linked Form Builder/);
  const minors={...base(),eligibility:{...base().eligibility,guardianConsent:true}};
- assert.throws(()=>L.entryReadiness(minors,'submission-open',[form()],now),/Age and guardian/);
+ assert.doesNotThrow(()=>L.entryReadiness(minors,'submission-open',[form()],now));
  assert.throws(()=>L.entryReadiness({...base(),eligibility:{...base().eligibility,teamMode:'team'}},'submission-open',[form()],now),/Team registration/);
- assert.throws(()=>L.entryReadiness({...base(),eligibility:{...base().eligibility,minAge:18}},'submission-open',[form()],now),/Age and guardian/);
+ assert.doesNotThrow(()=>L.entryReadiness({...base(),eligibility:{...base().eligibility,minAge:18}},'submission-open',[form()],now));
 });
 test('stage movement follows configured order and stops before unfinished assessment',()=>{
  assert.equal(L.advance(base(),'coming-soon','submission-open',[form()],{now}).to,'submission-open');

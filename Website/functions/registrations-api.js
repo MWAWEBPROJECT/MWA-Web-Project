@@ -8,6 +8,7 @@ const Poster=require('./registration-poster');
 const Attachment=require('./registration-attachment');
 const CompetitionIdentity=require('./competition-identity');
 const CompetitionAccess=require('./competition-access');
+const CompetitionEligibility=require('./competition-eligibility');
 const FormTargets=require('./form-targets');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
@@ -130,7 +131,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
 async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  if(!input||!Number.isSafeInteger(input.revision)||typeof input.requestId!=='string'||!/^[A-Za-z0-9_-]{16,80}$/.test(input.requestId)||input.website)throw fault(400,'Reload the form and check your answers.');
  if(!input.answers||typeof input.answers!=='object'||Array.isArray(input.answers)||Buffer.byteLength(JSON.stringify(input.answers))>14000000)throw fault(400,'Check the size and format of your answers.');
- const responseId=hash(id+':'+input.requestId),digest=hash(JSON.stringify({revision:input.revision,answers:input.answers}));
+ const responseId=hash(id+':'+input.requestId),digest=hash(JSON.stringify({revision:input.revision,answers:input.answers,eligibility:input.eligibility,guardianVerification:input.guardianVerification}));
  const formRef=db.doc('registrationForms/'+id),ref=formRef.collection('responses').doc(responseId);
  const rateRef=db.doc('_registrationRateLimits/'+hash(ip+':'+Math.floor(Date.now()/900000)));
  const reference='MWA-R-'+responseId.slice(0,12).toUpperCase();
@@ -145,6 +146,16 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  const errors=(await model).validateAnswers(form.fields,input.answers);
  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
  if(identity)CompetitionAccess.validateContactAnswers(form.fields,input.answers,identity);
+ const eligibility=competition?CompetitionEligibility.validate(competition.config,input.eligibility):null;
+ let guardianRef=null,guardianSessionHash=null;
+ if(eligibility?.minor&&eligibility.guardianConsent){
+  if(identity?.method==='email'&&eligibility.guardianEmail===identity.contact)throw fault(400,'Use a separate parent or guardian email address.');
+  const guardianProof=input.guardianVerification;
+  if(!guardianProof||typeof guardianProof.challengeId!=='string'||!/^[A-Za-z0-9_-]{40,50}$/.test(guardianProof.challengeId))throw fault(403,'Verify the parent or guardian email before submitting.');
+  guardianSessionHash=CompetitionIdentity.sessionHash(guardianProof.sessionId);
+  guardianRef=db.doc('_competitionGuardianChallenges/'+guardianProof.challengeId);
+  if(!CompetitionEligibility.challengeValid((await guardianRef.get()).data(),{competitionId:form.competitionId,phase:form.competitionPhase,email:eligibility.guardianEmail,sessionIdHash:guardianSessionHash}))throw fault(403,'Guardian verification expired or does not match. Verify again.');
+ }
  const imageFields=form.fields.filter(field=>field.type==='image'&&input.answers[field.id]!=null&&input.answers[field.id]!=='');
  if(imageFields.length>2||imageFields.some(field=>typeof input.answers[field.id]?.data!=='string'))throw fault(400,'Choose up to two image uploads for this form.');
  const safeAnswers={...input.answers},attachments={},uploaded=[];
@@ -160,7 +171,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
   await db.runTransaction(async tx=>{
    created=false;
    const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
-   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null;
+   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null,guardianSnap=guardianRef?await tx.get(guardianRef):null;
    if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
    const current=formSnap.data();
    if(!formSnap.exists||!open(current))throw fault(410,'This form is closed or no longer available.');
@@ -169,14 +180,19 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
     const active=competitionSnap?.data(),maxEntries=active?.config?.eligibility?.maxEntries||1;
     if(!CompetitionIdentity.phaseOpen(active,current.competitionPhase)||!(active.configVersion>0))throw fault(410,'This competition is not accepting entries.');
     if(challengeRef&&!CompetitionIdentity.challengeValid(challengeSnap?.data(),{competitionId:current.competitionId,phase:current.competitionPhase,method:identity.method,selectedContact:identity.contact,sessionIdHash}))throw fault(403,'Your contact verification expired. Verify again.');
+    const checked=CompetitionEligibility.validate(active.config,input.eligibility);
+    if(checked?.guardianConsent&&identity?.method==='email'&&checked.guardianEmail===identity.contact)throw fault(400,'Use a separate parent or guardian email address.');
+    if(guardianRef&&(!checked?.guardianConsent||!CompetitionEligibility.challengeValid(guardianSnap?.data(),{competitionId:current.competitionId,phase:current.competitionPhase,email:checked.guardianEmail,sessionIdHash:guardianSessionHash})))throw fault(403,'Guardian verification expired or does not match. Verify again.');
+    if(checked?.guardianConsent&&!guardianRef)throw fault(403,'Verify the parent or guardian email before submitting.');
     if((participantSnap?.data()?.count||0)>=maxEntries)throw fault(409,'The entry limit for this verified contact has been reached.');
    }
    if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
    const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
    await bumpSourceVersionTx(tx,db,id);
-   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
+   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,eligibility:competition?CompetitionEligibility.validate(competitionSnap.data().config,input.eligibility):null,guardianVerification:guardianRef?{challengeId:guardianRef.id,verifiedAt:guardianSnap.data().verifiedAt}:null,revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
    if(participantRef)tx.set(participantRef,{count:(participantSnap.data()?.count||0)+1,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});
    if(challengeRef)tx.update(challengeRef,{status:'consumed',consumedAt:Date.now()});
+   if(guardianRef)tx.update(guardianRef,{status:'consumed',consumedAt:Date.now()});
    tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
    created=true;
   });
