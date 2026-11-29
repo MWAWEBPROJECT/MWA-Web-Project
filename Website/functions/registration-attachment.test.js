@@ -86,6 +86,16 @@ test('competition entry requires verified stage-scoped contact and enforces entr
  await assert.rejects(Registration.submit(db,formId,{...input,requestId:randomUUID()},'visitor',null,{secret,authorization:'Bearer valid',getAuth:()=>({verifyIdToken:async()=>({email:'visitor@example.com',email_verified:true})})}),error=>error.status===409);
 });
 
+test('competition forms reject a contact that differs from the verified identity',async()=>{
+ const formId=randomUUID(),secret='e'.repeat(48),sessionId='abcdefghijklmnop',challengeId='C'.repeat(43),form={published:true,expiresAt:'2099-01-01T00:00:00.000Z',revision:1,title:'Competition registration',purpose:'Join',eventId:'',competitionId:'contest',competitionPhase:'registration',fields:[{id:'email',type:'email',label:'Email',required:true,description:'',options:[],terms:'',showWhen:null}]};
+ const {db,records}=memoryDb(formId,form);
+ records.set('competitions/contest',{publicVisibility:true,status:'registration-open',configVersion:1,config:{fees:{entry:0,registration:0},eligibility:{maxEntries:1},schedule:{registrationOpen:'2026-01-01T00:00:00.000Z',registrationClose:'2099-01-01T00:00:00.000Z'}}});
+ records.set('_competitionVerificationChallenges/'+challengeId,{purpose:'competition-entry',competitionId:'contest',phase:'registration',method:'email',contact:'verified@example.com',sessionIdHash:CompetitionIdentity.sessionHash(sessionId),status:'verified',verifiedAt:Date.now(),expiresAt:Date.now()+60000});
+ const base={revision:1,requestId:randomUUID(),verification:{challengeId,sessionId}};
+ await assert.rejects(Registration.submit(db,formId,{...base,answers:{email:'different@example.com'}},'visitor',null,{secret}),error=>error.status===400&&/verified contact/.test(error.message));
+ assert.equal((await Registration.submit(db,formId,{...base,answers:{email:'verified@example.com'}},'visitor',null,{secret})).reference.startsWith('MWA-R-'),true);
+});
+
 test('competition questions stay hidden until contact verification',async()=>{
  const formId=randomUUID(),secret='d'.repeat(48),sessionId='abcdefghijklmnop',challengeId='B'.repeat(43),form={published:true,expiresAt:'2099-01-01T00:00:00.000Z',revision:1,title:'Private questions',purpose:'Assess entries',eventId:'',competitionId:'contest',competitionPhase:'submission',fields:[{id:'secretQuestion',type:'text',label:'Question for entrants',required:true,description:'',options:[],terms:'',showWhen:null}]};
  const {db,records}=memoryDb(formId,form);

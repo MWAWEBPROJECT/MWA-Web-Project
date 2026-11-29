@@ -3,6 +3,10 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## Competition contact match follow-up — 30 November 2026
+
+The competition submission API now rejects a value in an email or phone question that differs from the contact verified by the same method. This prevents an entrant from verifying one contact but putting another contact in the corresponding answer. The alternate unverified contact type is still allowed and must not be treated as verified. Added a regression test that rejects the mismatch and accepts the matching email. Focused competition/attachment tests: **13 passed**. A cross-channel duplicate (the same person using unrelated email and mobile identities) cannot be reliably prevented by this check alone; use participant review or a verified linked account in a later stage. The UI should prefill and label the verified matching field before production release. No deployment. Git commit/push for this follow-up pending. Other outstanding work and Logo draft restrictions remain as recorded below.
+
 ## Competition Management verified-entry checkpoint — 30 November 2026
 
 On `feature/competition-management-completion`, local code now adds a competition-specific email/mobile verification gate before showing linked shared Form Builder questions. Australian `04` and `+61` numbers normalize to the same contact. Email uses a six-digit code through the connected admin Gmail mailbox; mobile uses Firebase Phone Auth. The challenge is scoped to the competition, phase, contact and browser session, rate limited, App Check protected at the verification endpoint, expires, and is consumed on successful submission. Already verified Firebase users may use their verified identity. The response transaction rechecks current competition stage and immutable config version, applies a per-contact entry limit, and stores verification metadata. Private challenge/limit/index collections are denied to direct Firestore clients. The public competition detail includes links only to published forms in an open phase. The entry UI uses shared `RegistrationFields` and is integrated into `CompetitionPublic.jsx`.

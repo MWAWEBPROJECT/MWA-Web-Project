@@ -23,4 +23,13 @@ async function verify(db,form,{proof,authorization,getAuth,secret}={}){
  const participantRef=db.doc('_competitionParticipantIndex/'+I.participantId(secret,form.competitionId,form.competitionPhase,identity.method+'\0'+identity.contact));
  return {competition,identity,challengeRef,sessionIdHash,participantRef};
 }
-module.exports={verify};
+function validateContactAnswers(fields,answers,identity){
+ if(!identity)return;
+ for(const field of fields){
+  if((identity.method==='email'&&field.type!=='email')||(identity.method==='mobile'&&field.type!=='phone'))continue;
+  const value=answers[field.id];if(value==null||String(value).trim()==='')continue;
+  let normal;try{normal=I.contact(identity.method,value)}catch{fault(400,'Use your verified contact in the matching form field.');}
+  if(normal!==identity.contact)fault(400,'Use your verified contact in the matching form field.');
+ }
+}
+module.exports={verify,validateContactAnswers};

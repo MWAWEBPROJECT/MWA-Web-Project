@@ -141,6 +141,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  if((rateBefore.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
  const errors=(await model).validateAnswers(form.fields,input.answers);
  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
+ if(identity)CompetitionAccess.validateContactAnswers(form.fields,input.answers,identity);
  const imageFields=form.fields.filter(field=>field.type==='image'&&input.answers[field.id]!=null&&input.answers[field.id]!=='');
  if(imageFields.length>2||imageFields.some(field=>typeof input.answers[field.id]?.data!=='string'))throw fault(400,'Choose up to two image uploads for this form.');
  const safeAnswers={...input.answers},attachments={},uploaded=[];
