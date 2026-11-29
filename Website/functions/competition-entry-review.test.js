@@ -28,3 +28,11 @@ test('an unassigned administrator cannot change a competition entry',async()=>{
  await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'eligible',reason:'',revision:0},canManage),error=>error.status===404);
  assert.equal(records.get(entryPath).eligibilityReview,undefined);
 });
+test('private entry download accepts only the linked attachment path',async()=>{
+ const {db,records}=harness(),key=`registration-attachments/${formId}/${entryId}/art/file-1`;
+ records.set(entryPath,{...records.get(entryPath),attachments:{art:{key,type:'image/png'}}});
+ const bytes=await Review.file(db,competitionId,formId,entryId,'art',{get:async found=>{assert.equal(found,key);return Buffer.from('image')}});
+ assert.equal(bytes.toString(),'image');
+ records.set(entryPath,{...records.get(entryPath),attachments:{art:{key:'other/private/file'}}});
+ await assert.rejects(()=>Review.file(db,competitionId,formId,entryId,'art',{get:async()=>Buffer.from('wrong')}),error=>error.status===404);
+});

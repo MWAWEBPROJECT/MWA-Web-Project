@@ -29,6 +29,16 @@ async function detail(db,competitionId,formId,id){
  return {...summary(snap),fields:row.fields||[],answers:row.answers||{},verifiedContact:row.contactVerification?{method:row.contactVerification.method,contact:row.contactVerification.contact}:null,termsRevision:row.termsRevision,configVersion:row.competitionConfigVersion};
 }
 
+async function file(db,competitionId,formId,id,fieldId,store){
+ await formFor(db,competitionId,formId);entryId(id);
+ if(typeof fieldId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(fieldId))fail(400,'Choose a valid attachment.');
+ const snap=await db.doc('registrationForms/'+formId+'/responses/'+id).get();
+ if(!snap.exists||snap.data().competitionId!==competitionId)fail(404,'Attachment not found.');
+ const attachment=snap.data().attachments?.[fieldId],prefix=`registration-attachments/${formId}/${id}/${fieldId}/`;
+ if(!attachment||typeof attachment.key!=='string'||!attachment.key.startsWith(prefix))fail(404,'Attachment not found.');
+ return (store||require('./registration-attachment').storage()).get(attachment.key);
+}
+
 async function decide(db,actor,{competitionId,formId,id,status,reason,revision},canManage){
  identifier(competitionId,'competition');identifier(formId,'form');entryId(id);
  if(!['eligible','ineligible','needs-information','pending'].includes(status)||!Number.isSafeInteger(revision)||revision<0||typeof reason!=='string'||reason.length>1000||status!=='eligible'&&!reason.trim())fail(400,'Choose a decision and explain any non-eligible status.');
@@ -45,4 +55,4 @@ async function decide(db,actor,{competitionId,formId,id,status,reason,revision},
  });
 }
 
-module.exports={list,detail,decide,summary,reviewOf};
+module.exports={list,detail,file,decide,summary,reviewOf};

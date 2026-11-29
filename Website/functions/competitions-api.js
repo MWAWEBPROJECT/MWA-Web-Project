@@ -12,7 +12,7 @@ function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(
 function audit(db,tx,actor,action,id,details={}){tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition',entityId:id,action,userId:actor.uid,userEmail:actor.email,timestamp:now(),...details});}
 function canManage(actor,record){return actor.email===OWNER_EMAIL||record.adminUids?.includes(actor.uid)===true;}
 async function auth(req,getAuth,db){const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Admin sign-in required.');let token;try{token=await getAuth().verifyIdToken(match[1],true);}catch{fault(401,'Your session expired. Sign in again.');}const actor=await resolveAdmin(db,token.uid,token,'competitions');if(!actor)fault(403,'Competition Management access is not assigned.');return actor;}
-async function handle(req,res,{db,getAuth,origins}){
+async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
@@ -42,6 +42,13 @@ async function handle(req,res,{db,getAuth,origins}){
    const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
    return res.json({entry:await EntryReview.detail(db,id,formId,req.query.entryId)});
+  }
+  if(path==='/entry-file'&&req.method==='GET'){
+   const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
+   if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
+   const bytes=await EntryReview.file(db,id,formId,req.query.entryId,req.query.fieldId,attachmentStorage);
+   res.set('Cache-Control','private, no-store');res.set('Content-Type','application/octet-stream');res.set('Content-Disposition','attachment; filename="mwa-competition-entry-image"');
+   return res.send(bytes);
   }
   if(path==='/entry-decision'&&req.method==='POST'){
    const id=docId(body.id),result=await EntryReview.decide(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,status:body.status,reason:body.reason,revision:body.revision},canManage);
