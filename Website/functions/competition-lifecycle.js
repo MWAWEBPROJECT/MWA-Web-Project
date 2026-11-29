@@ -1,0 +1,35 @@
+'use strict';
+const {transition}=require('./competition-engine');
+const fault=(status,message)=>{throw Object.assign(new Error(message),{status})};
+const phaseForStage=stage=>stage==='registration-open'?'registration':stage==='submission-open'?'submission':null;
+
+function entryReadiness(config,stage,forms,now=Date.now()){
+ const phase=phaseForStage(stage);
+ if(!phase)return;
+ if(config.method!=='online-submission')fault(409,'This participation method needs its own entry workflow before opening.');
+ if(config.eligibility.audience==='members'||config.eligibility.membershipVerification)fault(409,'Membership verification is not ready for competition entries.');
+ if(config.eligibility.teamMode!=='individual')fault(409,'Team registration is not ready for competition entries.');
+ if(config.eligibility.minAge!=null||config.eligibility.maxAge!=null||config.eligibility.guardianConsent)fault(409,'Age and guardian eligibility checks are not ready for competition entries.');
+ if(config.fees.registration>0||config.fees.entry>0||config.fees.categoryFees.some(row=>row.amount>0))fault(409,'Paid competition entries require the shared live payment workflow.');
+ const open=phase==='registration'?config.schedule.registrationOpen:config.schedule.submissionOpen;
+ const close=phase==='registration'?config.schedule.registrationClose:config.schedule.submissionClose;
+ if(!open||!close||Date.parse(open)>now||Date.parse(close)<=now)fault(409,'Set an active opening and future closing date before opening entries.');
+ const matching=forms.filter(form=>form.competitionPhase===phase&&form.published===true&&form.expiresAt&&Date.parse(form.expiresAt)>now);
+ if(!matching.length)fault(409,'Publish a linked Form Builder form for this stage before opening entries.');
+ if(!config.description||!config.instructions||!config.terms||!config.contactEmail)fault(409,'Complete the description, instructions, terms and contact email before opening entries.');
+}
+function publishReadiness(config,forms,now=Date.now()){
+ const next=config.stages[1];
+ if(!next)fault(409,'Add a stage after Draft before publishing.');
+ if(!['coming-soon','registration-open','submission-open'].includes(next))fault(409,'Choose Coming Soon, Registration Open or Submission Open as the first public stage.');
+ if(!config.name||!config.description||!config.contactEmail||!config.terms)fault(409,'Complete the name, description, contact email and terms before publishing.');
+ entryReadiness(config,next,forms,now);
+ return next;
+}
+function advance(config,current,next,forms,{reason='',now=Date.now()}={}){
+ if(!['coming-soon','registration-open','registration-closed','submission-open','submission-closed','cancelled'].includes(next))fault(409,'Assessment and results stages are not enabled yet.');
+ const change=transition(config,current,next,{reason});
+ entryReadiness(config,next,forms,now);
+ return change;
+}
+module.exports={entryReadiness,publishReadiness,advance,phaseForStage};

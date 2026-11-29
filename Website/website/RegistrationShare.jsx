@@ -3,7 +3,7 @@ import {isFormOpen} from './registration-client.js';
 import {formShareLinks} from './registration-share.mjs';
 export default function RegistrationShare({form}){
  const [notice,setNotice]=useState(''),[error,setError]=useState('');
- if(!form.id)return null;
+ if(!form.id||form.competitionId)return null;
  if(!form.published)return <p>Publish and save this form to enable sharing.</p>;
  if(!isFormOpen(form))return <p>This form has expired. Update its expiry date and save before sharing.</p>;
  const ios=typeof navigator!=='undefined'&&(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));

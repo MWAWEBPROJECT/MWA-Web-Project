@@ -4,6 +4,7 @@ const {resolveAdmin}=require('./moduleAccess');
 const {OWNER_EMAIL}=require('./adminAccess');
 const M=require('./competition-model');
 const Public=require('./competition-public');
+const Lifecycle=require('./competition-lifecycle');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -45,6 +46,40 @@ async function handle(req,res,{db,getAuth,origins}){
   if(path==='/save'&&req.method==='POST'){
    const id=docId(body.id),config=M.cleanConfig(body.config),revision=body.revision;if(!Number.isSafeInteger(revision)||revision<1)fault(400,'Current revision required.');
    const result=await db.runTransaction(async tx=>{const ref=db.doc('competitions/'+id),snap=await tx.get(ref);if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');const old=snap.data();if(old.status!=='draft')fault(409,'Published competitions require a new configuration version.');if(old.revision!==revision)fault(409,'This competition changed. Reload before saving.');const updated={config,revision:revision+1,updatedAt:now(),updatedBy:actor.uid};tx.update(ref,updated);audit(db,tx,actor,'competition.draft_saved',id,{revision:updated.revision});return {id,...old,...updated};});return res.json(result);
+  }
+  if(path==='/publish'&&req.method==='POST'){
+   if(actor.email!==OWNER_EMAIL)fault(403,'Only the MWA Super Admin can publish a competition.');
+   const id=docId(body.id),revision=body.revision;
+   if(!Number.isSafeInteger(revision)||revision<1||body.confirmName===undefined)fault(400,'Review and confirm the competition before publishing.');
+   const result=await db.runTransaction(async tx=>{
+    const ref=db.doc('competitions/'+id),snap=await tx.get(ref);
+    if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');
+    const previous=snap.data();if(previous.status!=='draft'||previous.revision!==revision)fault(409,'This draft changed. Reload before publishing.');
+    if(body.confirmName!==previous.config.name)fault(400,'Type the exact competition name to confirm publication.');
+    const linked=await tx.get(db.collection('registrationForms').where('competitionId','==',id).limit(31));
+    if(linked.size>30)fault(409,'Too many linked forms. Contact the MWA administrator.');
+    const status=Lifecycle.publishReadiness(previous.config,linked.docs.map(row=>row.data()));
+    const stamp=now(),configVersion=1,updated={status,publicVisibility:true,configVersion,revision:revision+1,publishedAt:stamp,updatedAt:stamp,updatedBy:actor.uid};
+    tx.create(db.doc('competitionConfigs/'+id+'/versions/'+configVersion),{competitionId:id,version:configVersion,config:previous.config,recordedAt:stamp,recordedBy:actor.uid});
+    tx.update(ref,updated);audit(db,tx,actor,'competition.published',id,{status,configVersion,revision:updated.revision});
+    return {id,...previous,...updated};
+   });return res.json(result);
+  }
+  if(path==='/advance'&&req.method==='POST'){
+   if(actor.email!==OWNER_EMAIL)fault(403,'Only the MWA Super Admin can advance the competition stage.');
+   const id=docId(body.id),revision=body.revision;
+   if(!Number.isSafeInteger(revision)||revision<1||typeof body.next!=='string'||typeof body.reason!=='string'||body.reason.length>1000)fault(400,'Choose a stage and provide the current revision.');
+   const result=await db.runTransaction(async tx=>{
+    const ref=db.doc('competitions/'+id),snap=await tx.get(ref);
+    if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');
+    const previous=snap.data();if(previous.status==='draft'||!previous.configVersion||previous.revision!==revision)fault(409,'This competition changed. Reload before advancing.');
+    const linked=await tx.get(db.collection('registrationForms').where('competitionId','==',id).limit(31));
+    if(linked.size>30)fault(409,'Too many linked forms. Contact the MWA administrator.');
+    const change=Lifecycle.advance(previous.config,previous.status,body.next,linked.docs.map(row=>row.data()),{reason:body.reason});
+    const updated={status:change.to,revision:revision+1,updatedAt:now(),updatedBy:actor.uid};
+    tx.update(ref,updated);audit(db,tx,actor,'competition.stage_advanced',id,{from:change.from,to:change.to,reason:change.reason,configVersion:previous.configVersion,revision:updated.revision});
+    return {id,...previous,...updated};
+   });return res.json(result);
   }
   if(path==='/duplicate'&&req.method==='POST'){
    const source=await db.doc('competitions/'+docId(body.id)).get();if(!source.exists||!canManage(actor,source.data()))fault(404,'Competition not found.');const config=M.cleanConfig({...source.data().config,name:(source.data().config.name+' — Copy').slice(0,180)}),id=randomUUID(),stamp=now();const record={config,slug:M.slug(config.name)+'-'+id.slice(0,8),status:'draft',revision:1,configVersion:0,publicVisibility:false,adminUids:[actor.uid],createdAt:stamp,updatedAt:stamp,createdBy:actor.uid,updatedBy:actor.uid,duplicatedFrom:source.id};await db.runTransaction(async tx=>{tx.create(db.doc('competitions/'+id),record);audit(db,tx,actor,'competition.duplicated',id,{sourceId:source.id});});return res.status(201).json({id,...record});

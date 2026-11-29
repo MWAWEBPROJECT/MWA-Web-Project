@@ -78,7 +78,7 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
  if(form.eventId&&!/^[A-Za-z0-9_-]{1,128}$/.test(form.eventId))throw fault(400,'Choose a valid calendar event.');
  if(form.competitionId&&!/^[A-Za-z0-9_-]{1,80}$/.test(form.competitionId))throw fault(400,'Choose a valid competition.');
  if(form.competitionPhase&&!['registration','submission'].includes(form.competitionPhase)||form.competitionPhase&&!form.competitionId)throw fault(400,'Choose registration or submission for a linked competition form.');
- if(form.competitionId&&form.published)throw fault(400,'Competition forms must stay unpublished until the competition participant workflow is enabled.');
+ if(form.competitionId&&form.published&&!form.competitionPhase)throw fault(400,'Choose the competition stage before publishing this form.');
  const ref=db.doc('registrationForms/'+id);
  let uploadedKey,store,cleanupRef,uploadIntent,image;
  if(input.posterUpload){image=await Poster.validateImage(input.posterUpload);store=posterStorage||Poster.storage();uploadedKey=Poster.newKey(id);}
@@ -99,10 +99,10 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
   if(uploadIntent&&(!intent.exists||intent.data().key!==uploadedKey||intent.data().state!=='upload_pending'))throw fault(409,'Poster upload state changed. Reopen the form before saving.');
   // Form Builder access must not expose private calendar bookings.
   if(event&&!publicEvent(event.data(),form.eventId))throw fault(400,'Choose a confirmed public calendar event.');
-  if(form.competitionId&&(!competition?.exists||competition.data().status!=='draft'))throw fault(400,'Choose an existing draft competition.');
+  if(form.competitionId&&(!competition?.exists||!['draft','coming-soon'].includes(competition.data().status)))throw fault(400,'Competition forms can be edited only before entries open.');
   for(const linked of [competition,oldCompetition])if(linked&&(!actor.modules?.includes('competitions')||actor.email!==OWNER_EMAIL&&!linked.data().adminUids?.includes(actor.uid)))throw fault(403,'Competition Management access is required for this form.');
   if((current.exists?current.data().revision:0)!==input.revision)throw fault(409,'This form changed. Reopen it before saving.');
-  if(current.data()?.competitionId&&form.published)throw fault(400,'Competition forms must stay unpublished.');
+  if(current.data()?.competitionId&&current.data().competitionId!==form.competitionId&&oldCompetition&&!['draft','coming-soon'].includes(oldCompetition.data().status))throw fault(409,'This form is already part of a competition accepting entries.');
   const previous=current.data()?.poster,alt=input.posterAlt!==undefined?input.posterAlt.trim():previous?.alt||'',poster=input.removePoster?null:(uploadedKey?{key:uploadedKey,size:input.posterSize||'medium',alt}:previous?{key:previous.key,size:input.posterSize||previous.size||'medium',alt}:null);
   if(previous?.key&&previous.key!==poster?.key){cleanupRef=db.collection('_registrationPosterCleanup').doc();tx.create(cleanupRef,{key:previous.key,formId:id,state:'cleanup_pending',createdAt:new Date().toISOString()});}
   const record={...form,...(poster?{poster}:{}),revision:input.revision+1,createdAt:current.exists?current.data().createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),updatedBy:actor.uid};
