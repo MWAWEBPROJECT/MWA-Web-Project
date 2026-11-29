@@ -7,7 +7,7 @@ export function AnswerField({field,value,error,onChange,locked=false}){
  const [fileError,setFileError]=React.useState('');
  const common={id,'aria-describedby':`${id}-help ${id}-error`,'aria-invalid':Boolean(error),'aria-required':field.required};
  const choice=['radio','checkboxes'].includes(field.type);
- return <div className="registration-answer">
+ return <div className={'registration-answer registration-answer--'+field.type}>
  {choice?<fieldset {...common}><legend>{title}</legend><p className="registration-help" id={id+'-help'}>{field.description}</p>{field.options.map(option=><label className="registration-check" key={option}><input type={field.type==='radio'?'radio':'checkbox'} name={id} checked={field.type==='radio'?value===option:Array.isArray(value)&&value.includes(option)} onChange={event=>onChange(field.type==='radio'?option:event.target.checked?[...(value||[]),option]:(value||[]).filter(item=>item!==option))}/><span>{option}</span></label>)}</fieldset>
  :<><label htmlFor={id}>{title}</label><p className="registration-help" id={id+'-help'}>{field.description}</p>
  {field.type==='textarea'?<textarea {...common} value={value||''} maxLength={2000} onChange={event=>onChange(event.target.value)}/>
