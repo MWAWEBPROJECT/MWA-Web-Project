@@ -7,6 +7,7 @@ const Public=require('./competition-public');
 const Lifecycle=require('./competition-lifecycle');
 const EntryReview=require('./competition-entry-review');
 const JudgeSetup=require('./competition-judge-setup');
+const JudgeRegistration=require('./competition-judge-registration');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -23,6 +24,13 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
   if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
+  if(path==='/judge-invitation'||path==='/judge-declaration'){
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in with the email that received the invitation.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your session expired. Sign in again.');}
+   if(path==='/judge-invitation'&&req.method==='GET')return res.json({invitation:await JudgeRegistration.invitation(db,identity,docId(req.query.id))});
+   if(path==='/judge-declaration'&&req.method==='POST')return res.json({invitation:await JudgeRegistration.declare(db,identity,docId(req.body?.id),req.body||{})});
+   fault(405,'Method not allowed.');
+  }
   const actor=await auth(req,getAuth,db),body=req.body||{};
   if(path==='/'&&req.method==='GET'){
    const collection=db.collection('competitions'),query=actor.email===OWNER_EMAIL?collection:collection.where('adminUids','array-contains',actor.uid);const snap=await query.orderBy('updatedAt','desc').limit(101).get();

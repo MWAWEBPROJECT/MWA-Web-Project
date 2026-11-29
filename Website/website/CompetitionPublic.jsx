@@ -1,9 +1,14 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,CalendarDays,ChevronRight,Trophy} from 'lucide-react';
 import CompetitionEntry from './CompetitionEntry.jsx';
+import CompetitionJudgeRegistration from './CompetitionJudgeRegistration.jsx';
 import './competition-public.css';
 const date=(value,zone='Australia/Sydney')=>value?new Date(value).toLocaleString('en-AU',{timeZone:zone,day:'numeric',month:'long',year:'numeric',hour:'numeric',minute:'2-digit'}):'';
 export default function CompetitionPublic(){
+ if(location.pathname.replace(/\/$/,'')==='/competitions/judge')return <CompetitionJudgeRegistration/>;
+ return <CompetitionPublicPage/>;
+}
+function CompetitionPublicPage(){
  const entryRef=useRef(null);
  const slug=location.pathname.replace(/^\/competitions\/?/,'').replace(/\/$/,'');
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[selectedForm,setSelectedForm]=useState(null);
