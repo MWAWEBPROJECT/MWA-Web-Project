@@ -95,6 +95,8 @@ service cloud.firestore {
     match /competitionSubmissions/{path=**} { allow read, write: if false; }
     match /competitionVotes/{path=**} { allow read, write: if false; }
     match /competitionAssessments/{path=**} { allow read, write: if false; }
+    match /competitionJudgeAssignments/{path=**} { allow read, write: if false; }
+    match /competitionJudgingPackets/{path=**} { allow read, write: if false; }
     match /competitionResults/{path=**} { allow read, write: if false; }
     // Niaz reads and writes use privacy/role-scoped trusted API handlers.
     match /niazSponsors/{path=**} { allow read, write: if false; }

@@ -6,6 +6,7 @@ const M=require('./competition-model');
 const Public=require('./competition-public');
 const Lifecycle=require('./competition-lifecycle');
 const EntryReview=require('./competition-entry-review');
+const JudgeSetup=require('./competition-judge-setup');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -33,6 +34,14 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
    return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate})),more:forms.size>100});
   }
+  if(path==='/judges'&&req.method==='GET'){
+   const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await JudgeSetup.roster(db,id));
+  }
+  if(path==='/judge'&&req.method==='POST')return res.json(await JudgeSetup.setJudge(db,actor,docId(body.id),body,canManage));
+  if(path==='/judging-packets'&&req.method==='GET'){
+   const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await JudgeSetup.packets(db,id));
+  }
+  if(path==='/judging-packet'&&req.method==='POST')return res.json(await JudgeSetup.savePacket(db,actor,docId(body.id),body,canManage));
   if(path==='/entries'&&req.method==='GET'){
    const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
