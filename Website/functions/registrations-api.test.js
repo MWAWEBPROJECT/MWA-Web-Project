@@ -40,8 +40,11 @@ test('form saves normalize legacy introductions and persist validated rich-text 
  await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,published:false},actor),error=>error.status===400);
  records.set('competitions/'+competitionId,{status:'draft',adminUids:[actor.uid]});
  await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,published:false},actor),error=>error.status===403);
- const linked=await A.save(db,randomUUID(),{...base,competitionId,published:false},{...actor,modules:['competitions']});
+ const linked=await A.save(db,randomUUID(),{...base,competitionId,competitionPhase:'submission',published:false},{...actor,modules:['competitions']});
  assert.equal(linked.form.competitionId,competitionId);
+ assert.equal(linked.form.competitionPhase,'submission');
+ assert.equal(records.get('registrationFormVersions/'+linked.form.id+'/versions/1').competitionPhase,'submission');
+ await assert.rejects(A.save(db,randomUUID(),{...base,competitionId,competitionPhase:'judging',published:false},{...actor,modules:['competitions']}),error=>error.status===400);
  assert.equal(records.has('registrationListings/'+linked.form.id),false);
 
  await assert.rejects(A.save(db,randomUUID(),{...base,descriptionRuns:[{text:'Welcome everyone',bold:true,html:'<script>'}]},actor),error=>error.status===400);

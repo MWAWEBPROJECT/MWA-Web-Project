@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto');
 const {resolveAdmin}=require('./moduleAccess');
 const {OWNER_EMAIL}=require('./adminAccess');
 const M=require('./competition-model');
+const Public=require('./competition-public');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -15,7 +16,11 @@ async function handle(req,res,{db,getAuth,origins}){
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
   if(req.method==='POST'&&(!origins.has(req.get('Origin'))||!req.is('application/json')))fault(403,'Use the MWA website and JSON requests.');
   if(req.method==='POST'&&Buffer.byteLength(JSON.stringify(req.body||{}))>250000)fault(413,'Competition configuration is too large.');
-  const actor=await auth(req,getAuth,db),path=req.path.replace(/^\/api\/competitions/,'').replace(/\/$/,'')||'/',body=req.body||{};
+  const path=req.path.replace(/^\/api\/competitions/,'').replace(/\/$/,'')||'/';
+  if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
+  const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
+  if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
+  const actor=await auth(req,getAuth,db),body=req.body||{};
   if(path==='/'&&req.method==='GET'){
    const collection=db.collection('competitions'),query=actor.email===OWNER_EMAIL?collection:collection.where('adminUids','array-contains',actor.uid);const snap=await query.orderBy('updatedAt','desc').limit(101).get();
    return res.json({items:snap.docs.slice(0,100).map(d=>({id:d.id,name:d.data().config.name,type:d.data().config.type,status:d.data().status,revision:d.data().revision,updatedAt:d.data().updatedAt,slug:d.data().slug})),next:snap.size>100?snap.docs[99].id:null});
@@ -24,7 +29,7 @@ async function handle(req,res,{db,getAuth,origins}){
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
-   return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,expiryDate:d.data().expiryDate})),more:forms.size>100});
+   return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate})),more:forms.size>100});
   }
   if(path==='/detail'&&req.method==='GET'){
    const snap=await db.doc('competitions/'+docId(req.query.id)).get();if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');return res.json({id:snap.id,...snap.data()});
