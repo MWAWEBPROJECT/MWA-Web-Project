@@ -10,6 +10,7 @@ const CompetitionIdentity=require('./competition-identity');
 const CompetitionAccess=require('./competition-access');
 const CompetitionEligibility=require('./competition-eligibility');
 const CompetitionQuiz=require('./competition-quiz');
+const QuizAttempts=require('./competition-quiz-attempts');
 const FormTargets=require('./form-targets');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
@@ -197,12 +198,14 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
      if(activeCategory.participantLimit!=null&&!categoryPersonSnap?.exists&&(categoryCountSnap?.data()?.count||0)>=activeCategory.participantLimit)throw fault(409,'This category is full.');
     }else if((participantSnap?.data()?.count||0)>=maxEntries)throw fault(409,'The entry limit for this verified contact has been reached.');
    }
+   const quizAttempt=competition?await QuizAttempts.getForSubmit(tx,db,current.competitionId,id,participantRef,competitionSnap.data().config,Date.now()):null;
    if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
    const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
    await bumpSourceVersionTx(tx,db,id);
    tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,eligibility:competition?CompetitionEligibility.validate(competitionSnap.data().config,input.eligibility):null,guardianVerification:guardianRef?{challengeId:guardianRef.id,verifiedAt:guardianSnap.data().verifiedAt}:null,revision:current.revision,termsRevision:current.revision,automaticScore:competitionSnap?.data()?.config?.method==='online-assessment'?CompetitionQuiz.score(competitionSnap.data().config,current,answers):null,createdAt:new Date().toISOString()});
    if(participantRef){const previous=participantSnap.data()||{},categoryCounts={...(previous.categoryCounts||{})};if(eligibility?.categoryId)categoryCounts[eligibility.categoryId]=(categoryCounts[eligibility.categoryId]||0)+1;tx.set(participantRef,{count:(previous.count||0)+1,categoryCounts,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});tx.create(participantRef.collection('entries').doc(responseId),{competitionId:current.competitionId,phase:current.competitionPhase,formId:id,responseId,reference,createdAt:new Date().toISOString()});}
    if(categoryPersonRef&&!categoryPersonSnap.exists){tx.create(categoryPersonRef,{competitionId:current.competitionId,categoryId:eligibility.categoryId,createdAt:new Date().toISOString()});tx.set(categoryCountRef,{count:(categoryCountSnap.data()?.count||0)+1,updatedAt:new Date().toISOString()});}
+   QuizAttempts.finish(tx,quizAttempt,Date.now());
    if(challengeRef)tx.update(challengeRef,{status:'consumed',consumedAt:Date.now()});
    if(guardianRef)tx.update(guardianRef,{status:'consumed',consumedAt:Date.now()});
    tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
@@ -249,9 +252,9 @@ async function handle(req,res,{db,getAuth,origins,posterStorage,attachmentStorag
    if(!action&&req.method==='GET'){
     const snap=await db.doc('registrationForms/'+id).get(),form=snap.data();
     if(!snap.exists||!open(form))throw fault(410,'This form is closed or no longer available.');
-    if(form.competitionId)await CompetitionAccess.verify(db,form,{proof:req.query,authorization:req.get('Authorization'),getAuth,secret:competitionSecret});
+    let quiz=null;if(form.competitionId){const access=await CompetitionAccess.verify(db,form,{proof:req.query,authorization:req.get('Authorization'),getAuth,secret:competitionSecret});quiz=await QuizAttempts.start(db,form.competitionId,id,access.participantRef,access.competition.config);}
     let event=null;if(form.eventId){const linked=await db.doc('events/'+form.eventId).get();event=publicEvent(linked.data(),form.eventId);}
-    return res.json({form:{...listing(form,id),...(form.poster?{poster:{size:form.poster.size,alt:form.poster.alt||''}}:{}),purpose:form.purpose,fields:form.fields,revision:form.revision,event}});
+    return res.json({form:{...listing(form,id),...(form.poster?{poster:{size:form.poster.size,alt:form.poster.alt||''}}:{}),purpose:form.purpose,fields:form.fields,revision:form.revision,event},...(quiz?{quiz}:{})});
    }
    throw fault(405,'Method not allowed.');
   }

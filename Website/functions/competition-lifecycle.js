@@ -1,6 +1,7 @@
 'use strict';
 const {transition}=require('./competition-engine');
 const Quiz=require('./competition-quiz');
+const QuizAttempts=require('./competition-quiz-attempts');
 const fault=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const phaseForStage=stage=>stage==='registration-open'?'registration':stage==='submission-open'?'submission':null;
 
@@ -16,7 +17,7 @@ function entryReadiness(config,stage,forms,now=Date.now()){
  if(!open||!close||Date.parse(open)>now||Date.parse(close)<=now)fault(409,'Set an active opening and future closing date before opening entries.');
  const matching=forms.filter(form=>form.competitionPhase===phase&&form.published===true&&form.expiresAt&&Date.parse(form.expiresAt)>now);
  if(!matching.length)fault(409,'Publish a linked Form Builder form for this stage before opening entries.');
- if(config.method==='online-assessment')Quiz.validate(config,matching);
+ if(config.method==='online-assessment'){QuizAttempts.policy(config);Quiz.validate(config,matching);}
  if(!config.description||!config.instructions||!config.terms||!config.contactEmail)fault(409,'Complete the description, instructions, terms and contact email before opening entries.');
 }
 function publishReadiness(config,forms,now=Date.now()){
