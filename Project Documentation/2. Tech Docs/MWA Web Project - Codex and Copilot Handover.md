@@ -2364,3 +2364,14 @@ Added private certificate issue, list, participant retrieval and revocation rout
 
 - End-of-checkpoint Git state: five-type configuration smoke test and handover were committed as c789c9 and pushed to origin/feature/competition-management-completion. Only the pre-existing MWA Notification Review Matrix.xlsx modification remains local and unstaged. Production main and Firebase are unchanged. This is a development checkpoint, not completion of the generic module or its five real mock journeys.
 
+
+## Competition emulator integration checkpoint - 30 November 2026
+
+- Added a real local Firestore emulator transaction test for a verified signed-in Knowledge Quiz entry. It opens a server-timed attempt, submits and scores an answer through the shared registration service, consumes the attempt, rejects an expired second attempt and checks the maximum. No production project or real participant data is used. Emulator outcome follows; production main/Firebase remain unchanged.
+
+
+- Extended the demo Firestore emulator integration test to four other synthetic competition submissions: in-person recitation with age category, photography with a private image, children's art with verified guardian proof and private image, and a Logo-style adult entry with the configured conditional fields. Each has independent competition/form IDs. These are backend submission journeys only; results, judging, voting, certificates and browser flows remain separate. Test outcome follows.
+
+
+- Extended the synthetic Photography emulator path after submission through eligibility approval, anonymous packet review, accepted-judge scoring, verified single ballot, result calculation, Super Admin approval, public result and private winner certificate retrieval. Identity and mail integration are synthetic; this is a backend transaction path, not a browser or production competition. Emulator result follows.
+
