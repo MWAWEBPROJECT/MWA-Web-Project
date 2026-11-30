@@ -18,12 +18,15 @@ export async function downloadCompetitionCertificate(certificate){
  pdf.setDrawColor(...primary);pdf.line(24,59,w-24,59);
  pdf.setTextColor(...primary);pdf.setFont('times','bold');pdf.setFontSize(26);pdf.text(label(certificate.kind),w/2,79,{align:'center'});
  pdf.setTextColor(...muted);pdf.setFont('helvetica','normal');pdf.setFontSize(11);pdf.text('Presented to',w/2,93,{align:'center'});
+ const template=certificate.certificateTemplate||{};
  const name=clean(certificate.recipientName);pdf.setTextColor(...ink);pdf.setFont('times','bold');pdf.setFontSize(name.length>40?20:27);pdf.text(name,w/2,111,{align:'center',maxWidth:230});
  pdf.setDrawColor(...primary);pdf.line(65,119,w-65,119);
- pdf.setFont('helvetica','normal');pdf.setFontSize(12);pdf.text('For participation in',w/2,132,{align:'center'});
+ pdf.setFont('helvetica','normal');pdf.setFontSize(12);pdf.text(clean(template.message)||'For participation in',w/2,132,{align:'center',maxWidth:230});
  pdf.setFont('helvetica','bold');pdf.setFontSize(15);pdf.text(clean(certificate.competitionName),w/2,145,{align:'center',maxWidth:222});
  pdf.setFont('helvetica','normal');pdf.setFontSize(9);pdf.text('Issued '+new Date(certificate.issuedAt).toLocaleDateString('en-AU',{timeZone:'Australia/Sydney',day:'numeric',month:'long',year:'numeric'}),25,166);
  pdf.text('Reference '+certificate.reference,25,174);pdf.text('Verify the reference and recipient name at the QR link.',25,182);
+ if(template.signatoryName){pdf.setFont('helvetica','bold');pdf.setFontSize(10);pdf.text(clean(template.signatoryName),w/2,163,{align:'center',maxWidth:90});pdf.setFont('helvetica','normal');pdf.setFontSize(8);pdf.text(clean(template.signatoryTitle),w/2,169,{align:'center',maxWidth:90});}
+ if(template.footer){pdf.setFont('helvetica','normal');pdf.setFontSize(8);pdf.text(clean(template.footer),w/2,190,{align:'center',maxWidth:220});}
  pdf.addImage(qr,'PNG',244,151,31,31);
  pdf.setProperties({title:label(certificate.kind)+' | '+clean(certificate.competitionName),author:'Muhammadi Welfare Association',subject:'Competition certificate',creator:'MWA community website'});
  pdf.save(certificate.reference+'.pdf');

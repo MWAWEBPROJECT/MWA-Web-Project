@@ -25,7 +25,7 @@ function publicRecord(record){return {reference:record.reference,competitionName
 async function listFor(db,competitionId,formId,entryId){
  const snap=await db.doc('competitionCertificates/'+competitionId+'/entries/'+entryId).collection('items').limit(21).get();
  if(snap.size>20)fail(409,'Too many certificates for one entry.');
- return {items:snap.docs.filter(doc=>doc.data().formId===formId).map(doc=>({...publicRecord(doc.data()),recipientName:doc.data().recipientName}))};
+ return {items:snap.docs.filter(doc=>doc.data().formId===formId).map(doc=>({...publicRecord(doc.data()),recipientName:doc.data().recipientName,certificateTemplate:doc.data().certificateTemplate||{}}))};
 }
 async function list(db,actor,competitionId,formId,entryId,canManage){
  const {competition,entry}=await entryFor(db,competitionId,formId,entryId);
@@ -50,7 +50,7 @@ async function issue(db,actor,{competitionId,formId,entryId,kind,recipientName},
   if(!activeStages.has(competition.data().status)||entry.data().eligibilityReview?.status!=='eligible')fail(409,'Only an eligible entry in a results stage can receive a certificate.');
   if(['winner','achievement'].includes(kind)&&(!result.exists||!result.data().approvedAt||!(result.data().selectedWinnerEntryIds||[result.data().selectedWinnerEntryId]).includes(entryId)))fail(409,'This entry is not an approved winner.');
   if(previous.exists&&previous.data().status==='valid')fail(409,'This certificate already exists. Revoke it before reissuing.');
-  const issuedAt=new Date().toISOString(),record={reference,competitionId,formId,entryId,kind,recipientName:name,competitionName:competition.data().config.name,issuedAt,status:'valid',issuedBy:actor.uid};
+  const issuedAt=new Date().toISOString(),record={reference,competitionId,formId,entryId,kind,recipientName:name,competitionName:competition.data().config.name,certificateTemplate:{...(competition.data().config.certificateTemplate||{})},issuedAt,status:'valid',issuedBy:actor.uid};
   tx.set(certificateRef,record);
   tx.create(db.doc(referencePath(reference)),{...publicRecord(record),recipientNameDigest:nameDigest(reference,name)});
   tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-certificate',entityId:reference,competitionId,entryId,action:'competition.certificate_issued',userId:actor.uid,userEmail:actor.email,timestamp:issuedAt,kind});
