@@ -5,7 +5,7 @@ const iso=()=>new Date().toISOString();
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const id=value=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(value))fail(400,'Choose a valid competition.');return value};
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const defaultSettings=()=>({enabled:false,entryConfirmation:false,eligibilityDecision:false,certificateAvailable:false,revision:0});
+const defaultSettings=()=>({enabled:false,entryConfirmation:false,eligibilityDecision:false,certificateAvailable:false,deliverableReview:false,revision:0});
 const settingsRef=(db,competitionId)=>db.doc('competitionNotificationSettings/'+id(competitionId));
 const outboxRef=(db,key)=>db.doc('competitionNotificationOutbox/'+hash(key));
 async function settings(db,actor,competitionId,canManage){
@@ -15,12 +15,12 @@ async function settings(db,actor,competitionId,canManage){
 }
 async function saveSettings(db,actor,competitionId,input,canManage){
  if(actor.email!==OWNER_EMAIL)fail(403,'Only the MWA Super Admin can change competition email delivery.');
- if(!Number.isSafeInteger(input?.revision)||input.revision<0||['enabled','entryConfirmation','eligibilityDecision','certificateAvailable'].some(key=>typeof input[key]!=='boolean'))fail(400,'Choose valid notification settings and current revision.');
+ if(!Number.isSafeInteger(input?.revision)||input.revision<0||['enabled','entryConfirmation','eligibilityDecision','certificateAvailable','deliverableReview'].some(key=>typeof input[key]!=='boolean'))fail(400,'Choose valid notification settings and current revision.');
  return db.runTransaction(async tx=>{
   const competition=await tx.get(db.doc('competitions/'+id(competitionId))),ref=settingsRef(db,competitionId),prior=await tx.get(ref);
   if(!competition.exists||!canManage(actor,competition.data()))fail(404,'Competition not found.');
   const before={...defaultSettings(),...prior.data()};if(before.revision!==input.revision)fail(409,'Notification settings changed. Refresh before saving.');
-  const value={enabled:input.enabled,entryConfirmation:input.entryConfirmation,eligibilityDecision:input.eligibilityDecision,certificateAvailable:input.certificateAvailable,revision:before.revision+1,enabledAt:input.enabled?(before.enabled&&before.enabledAt?before.enabledAt:iso()):null,updatedAt:iso(),updatedBy:actor.uid};
+  const value={enabled:input.enabled,entryConfirmation:input.entryConfirmation,eligibilityDecision:input.eligibilityDecision,certificateAvailable:input.certificateAvailable,deliverableReview:input.deliverableReview,revision:before.revision+1,enabledAt:input.enabled?(before.enabled&&before.enabledAt?before.enabledAt:iso()):null,updatedAt:iso(),updatedBy:actor.uid};
   tx.set(ref,value);tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-notifications',entityId:competitionId,action:'competition.notifications_configured',userId:actor.uid,userEmail:actor.email,timestamp:value.updatedAt,enabled:value.enabled,revision:value.revision});
   return value;
  });
@@ -42,6 +42,14 @@ async function queueCertificate(db,competitionId,entryId,kind,before,after){
  if(!after||after.status!=='valid'||before?.reference===after.reference||after.competitionId!==competitionId||after.entryId!==entryId||after.kind!==kind)return;
  await queue(db,{kind:'certificateAvailable',competitionId,formId:after.formId,responseId:entryId,certificateKind:kind,reference:after.reference,sourceUpdatedAt:after.issuedAt});
 }
+async function queueDeliverable(db,competitionId,entryId,deliverableId,before,after){
+ if(!after||after.competitionId!==competitionId||after.entryId!==entryId||after.deliverableId!==deliverableId||!['approved','revision-requested'].includes(after.status)||before?.status===after.status&&before?.version===after.version||!after.reviewedAt)return {suppressed:true};
+ const config={...defaultSettings(),...(await settingsRef(db,competitionId).get()).data()};
+ if(!config.enabled||!config.deliverableReview)return {suppressed:true};
+ const packet=(await db.doc(`competitionJudgingPackets/${competitionId}/entries/${entryId}`).get()).data();
+ if(!packet?.formId)return {suppressed:true};
+ return queue(db,{kind:'deliverableReview',competitionId,formId:packet.formId,responseId:entryId,deliverableId,version:after.version,decision:after.status,reference:`${deliverableId}:${after.version}:${after.status}`,sourceUpdatedAt:after.reviewedAt});
+}
 async function queue(db,job){
  const config={...defaultSettings(),...(await settingsRef(db,job.competitionId).get()).data()};
  if(!config.enabled||!config[job.kind]||!config.enabledAt||Date.parse(job.sourceUpdatedAt)<Date.parse(config.enabledAt))return {suppressed:true};
@@ -61,6 +69,14 @@ async function prepare(db,job){
  if(job.kind==='eligibilityDecision'){
   const review=entry.eligibilityReview;if(review?.revision!==job.revision||!['eligible','ineligible','needs-information'].includes(review.status))return null;
   return {to,subject:'MWA Competition Eligibility Update',body:`Your entry for ${name} is ${review.status.replaceAll('-',' ')}.\n\nReference: ${entry.reference}\n${review.reason?'Review note: '+review.reason+'\n':''}\nView your entry: ${url}\n\nMWA`};
+ }
+ if(job.kind==='deliverableReview'){
+  const file=(await db.doc(`competitionDeliverables/${job.competitionId}/entries/${job.responseId}/items/${job.deliverableId}`).get()).data();
+  if(!file||file.version!==job.version||file.status!==job.decision||file.reviewedAt!==job.sourceUpdatedAt)return null;
+  const task=competition.config?.deliverables?.find(item=>item.id===job.deliverableId);
+  if(!task)return null;
+  const state=job.decision==='approved'?'approved':'needs a revision';
+  return {to,subject:'MWA Competition Winner File Review',body:`Your winner file ${task.name} for ${name} ${state}.\n\nReference: ${entry.reference}\n${file.reviewNote?'Review note: '+file.reviewNote+'\n':''}View your winner files: ${url}\n\nMWA`};
  }
  if(job.kind==='certificateAvailable'){
   const cert=(await db.doc(`competitionCertificates/${job.competitionId}/entries/${job.responseId}/items/${job.certificateKind}`).get()).data();
@@ -89,4 +105,4 @@ async function run(db,send=require('./enquiries-gmail').sendServiceNotice){
  for(const job of jobs.docs)await deliverJob(db,job.ref,send);
  return {processed:jobs.size};
 }
-module.exports={settings,saveSettings,queueEntry,queueCertificate,queue,prepare,deliverJob,run,defaultSettings};
+module.exports={settings,saveSettings,queueEntry,queueCertificate,queueDeliverable,queue,prepare,deliverJob,run,defaultSettings};

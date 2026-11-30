@@ -10,7 +10,7 @@ function fixture(){
  rows.set(`registrationForms/${form}/responses/${entry}`,{competitionId:id,competitionPhase:'submission',reference:'MWA-123',createdAt:new Date(Date.now()+1000).toISOString(),contactVerification:{method:'email',contact:email}});
  return {db,rows};
 }
-const settings={enabled:true,entryConfirmation:true,eligibilityDecision:true,certificateAvailable:true,revision:1,enabledAt:new Date(Date.now()-60000).toISOString()};
+const settings={enabled:true,entryConfirmation:true,eligibilityDecision:true,certificateAvailable:true,deliverableReview:true,revision:1,enabledAt:new Date(Date.now()-60000).toISOString()};
 test('disabled settings never queue a new entry or retroactive notice',async()=>{
  const {db,rows}=fixture(),row=rows.get(`registrationForms/${form}/responses/${entry}`);
  await N.queueEntry(db,form,entry,undefined,row);
@@ -43,8 +43,29 @@ test('certificate notice requires active reference and keeps uncertain Gmail out
  const delayed=await N.deliverJob(db,db.doc(path),async()=>{throw Object.assign(Error('outcome unknown'),{deliveryUncertain:true})});
  assert.equal(delayed.delayed,true);assert.equal(rows.get(path).state,'attention');
 });
+test('winner-file review notice is opt-in, idempotent and suppresses a superseded revision request',async()=>{
+ const {db,rows}=fixture(),at=new Date().toISOString(),before={competitionId:id,entryId:entry,deliverableId:'artwork',version:1,status:'submitted'};
+ rows.get('competitions/'+id).config.deliverables=[{id:'artwork',name:'Artwork master'}];
+ rows.set(`competitionJudgingPackets/${id}/entries/${entry}`,{formId:form});
+ const after={...before,status:'revision-requested',reviewedAt:at,reviewNote:'Please supply a clearer image.'};
+ assert.equal((await N.queueDeliverable(db,id,entry,'artwork',before,after)).suppressed,true);
+ rows.set('competitionNotificationSettings/'+id,settings);
+ await N.queueDeliverable(db,id,entry,'artwork',before,after);
+ await N.queueDeliverable(db,id,entry,'artwork',before,after);
+ const jobs=[...rows.keys()].filter(key=>key.startsWith('competitionNotificationOutbox/'));assert.equal(jobs.length,1);
+ rows.set(`competitionDeliverables/${id}/entries/${entry}/items/artwork`,after);
+ const stale={...after,status:'submitted',version:2,reviewedAt:null};
+ rows.set(`competitionDeliverables/${id}/entries/${entry}/items/artwork`,stale);
+ assert.equal((await N.deliverJob(db,db.doc(jobs[0]),async()=>{throw Error('stale notice sent')})).suppressed,true);
+ const approved={...stale,status:'approved',reviewedAt:new Date(Date.now()+1000).toISOString(),reviewNote:'Accepted'};
+ rows.set(`competitionDeliverables/${id}/entries/${entry}/items/artwork`,approved);
+ await N.queueDeliverable(db,id,entry,'artwork',stale,approved);
+ const next=[...rows.keys()].filter(key=>key.startsWith('competitionNotificationOutbox/')&&key!==jobs[0]);assert.equal(next.length,1);
+ const sent=await N.deliverJob(db,db.doc(next[0]),async(_db,notice)=>{assert.equal(notice.to,email);assert.match(notice.body,/Artwork master.*approved/);return {gmailId:'winner-file-email'}});
+ assert.equal(sent.sent,true);
+});
 test('only Super Admin can enable notices and revision is checked',async()=>{
- const {db}=fixture(),input={enabled:true,entryConfirmation:true,eligibilityDecision:false,certificateAvailable:false,revision:0};
+ const {db}=fixture(),input={enabled:true,entryConfirmation:true,eligibilityDecision:false,certificateAvailable:false,deliverableReview:false,revision:0};
  await assert.rejects(N.saveSettings(db,{uid:'admin',email:'other@example.org'},id,input,()=>true),error=>error.status===403);
  await assert.rejects(N.saveSettings(db,{uid:'admin',email:require('./adminAccess').OWNER_EMAIL},id,{...input,revision:5},()=>true),error=>error.status===409);
 });
