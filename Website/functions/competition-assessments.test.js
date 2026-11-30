@@ -38,6 +38,7 @@ test('weighted assessment requires each configured criterion and exact current r
 test('a later eligibility reversal blocks assessment of an older approved packet',async()=>{
  const {db,records}=harness();
  records.set('registrationForms/form/responses/'+entryId,{competitionId:id,eligibilityReview:{status:'ineligible',revision:3}});
+ assert.equal((await A.list(db,identity,id)).entries.length,0);
  await assert.rejects(A.save(db,identity,id,{entryId,revision:0,criteria:{identity:80,design:80},comment:'',final:true}),error=>error.status===409);
  await assert.rejects(A.image(db,identity,id,entryId),error=>error.status===404);
 });

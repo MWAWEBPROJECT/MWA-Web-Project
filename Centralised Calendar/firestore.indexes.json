@@ -2,6 +2,7 @@
   "indexes": [
     {"collectionGroup":"competitions","queryScope":"COLLECTION","fields":[{"fieldPath":"adminUids","arrayConfig":"CONTAINS"},{"fieldPath":"updatedAt","order":"DESCENDING"}]},
     {"collectionGroup":"competitionTemplates","queryScope":"COLLECTION","fields":[{"fieldPath":"createdBy","order":"ASCENDING"},{"fieldPath":"updatedAt","order":"DESCENDING"}]},
+    {"collectionGroup":"ballots","queryScope":"COLLECTION","fields":[{"fieldPath":"entryId","order":"ASCENDING"},{"fieldPath":"valid","order":"ASCENDING"}]},
     {"collectionGroup":"niazEOIs","queryScope":"COLLECTION","fields":[{"fieldPath":"eventIds","arrayConfig":"CONTAINS"},{"fieldPath":"status","order":"ASCENDING"}]},
     {"collectionGroup":"_niazOutbox","queryScope":"COLLECTION","fields":[{"fieldPath":"state","order":"ASCENDING"},{"fieldPath":"nextAttempt","order":"ASCENDING"}]},
     {"collectionGroup":"niazSponsorships","queryScope":"COLLECTION","fields":[{"fieldPath":"eventId","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"}]},

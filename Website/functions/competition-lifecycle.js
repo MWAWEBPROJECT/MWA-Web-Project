@@ -6,7 +6,7 @@ const phaseForStage=stage=>stage==='registration-open'?'registration':stage==='s
 function entryReadiness(config,stage,forms,now=Date.now()){
  const phase=phaseForStage(stage);
  if(!phase)return;
- if(config.method!=='online-submission')fault(409,'This participation method needs its own entry workflow before opening.');
+ if(phase==='registration'&&!['online-submission','in-person','hybrid'].includes(config.method)||phase==='submission'&&!['online-submission','hybrid'].includes(config.method))fault(409,'This participation method needs its own entry workflow before opening.');
  if(config.eligibility.audience==='members'||config.eligibility.membershipVerification)fault(409,'Membership verification is not ready for competition entries.');
  if(config.eligibility.teamMode!=='individual')fault(409,'Team registration is not ready for competition entries.');
  if(config.fees.registration>0||config.fees.entry>0||config.fees.categoryFees.some(row=>row.amount>0))fault(409,'Paid competition entries require the shared live payment workflow.');
@@ -25,10 +25,16 @@ function publishReadiness(config,forms,now=Date.now()){
  entryReadiness(config,next,forms,now);
  return next;
 }
-function advance(config,current,next,forms,{reason='',now=Date.now()}={}){
- if(!['coming-soon','registration-open','registration-closed','submission-open','submission-closed','eligibility-review','cancelled'].includes(next))fault(409,'Assessment and results stages are not enabled yet.');
- const change=transition(config,current,next,{reason});
+function advance(config,current,next,forms,{reason='',now=Date.now(),approvedPackets=0,finalScores=0,approved=false}={}){
+ if(!['coming-soon','registration-open','registration-closed','submission-open','submission-closed','eligibility-review','preliminary-assessment','initial-judging','shortlisting','community-voting','live-assessment','final-judging','awaiting-approval','results-published','award-distribution','completed','archived','cancelled'].includes(next))fault(409,'This competition stage is not enabled yet.');
+ const change=transition(config,current,next,{reason,approved});
  entryReadiness(config,next,forms,now);
+ if(['preliminary-assessment','initial-judging','live-assessment'].includes(next)&&approvedPackets<1)fault(409,'Approve at least one anonymous judging packet before opening assessment.');
+ if(['shortlisting','final-judging','awaiting-approval'].includes(next)&&finalScores<1)fault(409,'A final judge assessment is required before advancing.');
+ if(next==='community-voting'){
+  if(approvedPackets<1||config.voting?.enabled!==true||!['one-per-person','verified-public'].includes(config.voting.method)||config.voting.limit!==1||config.voting.verification!==true)fault(409,'Prepare approved entries and one verified vote per person before opening voting.');
+  if(!config.schedule?.votingOpen||!config.schedule?.votingClose||Date.parse(config.schedule.votingOpen)>now||Date.parse(config.schedule.votingClose)<=now)fault(409,'Voting must be within its configured opening and closing dates.');
+ }
  return change;
 }
 module.exports={entryReadiness,publishReadiness,advance,phaseForStage};

@@ -9,13 +9,15 @@ const EntryReview=require('./competition-entry-review');
 const JudgeSetup=require('./competition-judge-setup');
 const JudgeRegistration=require('./competition-judge-registration');
 const Assessments=require('./competition-assessments');
+const Voting=require('./competition-voting');
+const Results=require('./competition-results');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
 function audit(db,tx,actor,action,id,details={}){tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition',entityId:id,action,userId:actor.uid,userEmail:actor.email,timestamp:now(),...details});}
 function canManage(actor,record){return actor.email===OWNER_EMAIL||record.adminUids?.includes(actor.uid)===true;}
 async function auth(req,getAuth,db){const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Admin sign-in required.');let token;try{token=await getAuth().verifyIdToken(match[1],true);}catch{fault(401,'Your session expired. Sign in again.');}const actor=await resolveAdmin(db,token.uid,token,'competitions');if(!actor)fault(403,'Competition Management access is not assigned.');return actor;}
-async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
+async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppCheck}){
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
@@ -25,6 +27,15 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
   if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
+  if(path==='/results/public'&&req.method==='GET')return res.json(await Results.current(db,docId(req.query.id),true));
+  if(path==='/ballot'&&req.method==='GET')return res.json(await Voting.list(db,docId(req.query.id)));
+  if(path==='/ballot-image'&&req.method==='GET'){const bytes=await Voting.image(db,docId(req.query.id),req.query.entryId);res.set('Cache-Control','private, no-store');res.set('Content-Type','image/webp');return res.send(bytes);}
+  if(path==='/vote'&&req.method==='POST'){
+   if(!verifyAppCheck)fault(503,'Voting security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Verify your email to vote.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your email again.');}
+   return res.json(await Voting.cast(db,identity,docId(req.body?.id),req.body?.entryId));
+  }
   if(path==='/judge-invitation'||path==='/judge-declaration'){
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in with the email that received the invitation.');
    let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your session expired. Sign in again.');}
@@ -51,6 +62,11 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
    return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate})),more:forms.size>100});
   }
+  if(path==='/results'&&req.method==='GET'){
+   const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Results.current(db,id));
+  }
+  if(path==='/results/calculate'&&req.method==='POST')return res.json(await Results.savePreview(db,actor,docId(body.id),body.revision,canManage));
+  if(path==='/results/approve'&&req.method==='POST')return res.json(await Results.approve(db,actor,docId(body.id),body,OWNER_EMAIL));
   if(path==='/judges'&&req.method==='GET'){
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await JudgeSetup.roster(db,id));
   }
@@ -78,6 +94,10 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
   }
   if(path==='/entry-decision'&&req.method==='POST'){
    const id=docId(body.id),result=await EntryReview.decide(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,status:body.status,reason:body.reason,revision:body.revision},canManage);
+   return res.json(result);
+  }
+  if(path==='/entry-attendance'&&req.method==='POST'){
+   const id=docId(body.id),result=await EntryReview.attendance(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,status:body.status,note:body.note,revision:body.revision},canManage);
    return res.json(result);
   }
   if(path==='/detail'&&req.method==='GET'){
@@ -123,7 +143,15 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
     const previous=snap.data();if(previous.status==='draft'||!previous.configVersion||previous.revision!==revision)fault(409,'This competition changed. Reload before advancing.');
     const linked=await tx.get(db.collection('registrationForms').where('competitionId','==',id).limit(31));
     if(linked.size>30)fault(409,'Too many linked forms. Contact the MWA administrator.');
-    const change=Lifecycle.advance(previous.config,previous.status,body.next,linked.docs.map(row=>row.data()),{reason:body.reason});
+    const packets=await tx.get(db.collection('competitionJudgingPackets/'+id+'/entries').where('approved','==',true).limit(1));
+    const scores=await tx.get(db.collection('competitionAssessments/'+id+'/scores').where('final','==',true).limit(1));
+    let resultApproved=false;
+    if(body.next==='results-published'){
+     const result=await tx.get(db.doc('competitionResults/'+id));
+     resultApproved=result.exists&&!!result.data().approvedAt&&result.data().competitionRevision===previous.revision&&result.data().configVersion===previous.configVersion;
+     if(!resultApproved)fault(409,'Approve a current result calculation before publishing.');
+    }
+    const change=Lifecycle.advance(previous.config,previous.status,body.next,linked.docs.map(row=>row.data()),{reason:body.reason,approvedPackets:packets.size,finalScores:scores.size,approved:resultApproved});
     const updated={status:change.to,revision:revision+1,updatedAt:now(),updatedBy:actor.uid};
     tx.update(ref,updated);audit(db,tx,actor,'competition.stage_advanced',id,{from:change.from,to:change.to,reason:change.reason,configVersion:previous.configVersion,revision:updated.revision});
     return {id,...previous,...updated};

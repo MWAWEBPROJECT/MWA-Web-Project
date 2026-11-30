@@ -24,7 +24,8 @@ async function list(db,identity,competitionId){
  const [packets,scores]=await Promise.all([db.collection(packetPath(competitionId)).limit(501).get(),db.collection(scorePath(competitionId)).where('judgeId','==',judgeId).limit(501).get()]);
  if(packets.size>500||scores.size>500)fail(409,'Too many entries for one judging round. Ask the coordinator to divide the competition.');
  const byEntry=new Map(scores.docs.map(doc=>[doc.data().entryId,{final:doc.data().final,revision:doc.data().revision,criteria:doc.data().criteria||{},score:doc.data().score??null,pass:doc.data().pass??null,comment:doc.data().comment||''}]));
- return {competitionName:competition.config.name,method:competition.config.assessment.method,criteria:competition.config.assessment.criteria,entries:packets.docs.filter(doc=>doc.data().approved===true).map(doc=>({...publicPacket(doc),assessment:byEntry.get(doc.id)||null}))};
+ const entries=await Promise.all(packets.docs.filter(doc=>doc.data().approved===true).map(async doc=>{const row=doc.data(),response=await db.doc('registrationForms/'+row.formId+'/responses/'+doc.id).get();if(!response.exists||response.data().competitionId!==competitionId||response.data().eligibilityReview?.status!=='eligible'||response.data().eligibilityReview?.revision!==row.entryReviewRevision)return null;return {...publicPacket(doc),assessment:byEntry.get(doc.id)||null}}));
+ return {competitionName:competition.config.name,method:competition.config.assessment.method,criteria:competition.config.assessment.criteria,entries:entries.filter(Boolean)};
 }
 function clean(config,input){
  const method=config.assessment.method,comment=input.comment;

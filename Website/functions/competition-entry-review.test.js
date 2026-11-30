@@ -36,3 +36,15 @@ test('private entry download accepts only the linked attachment path',async()=>{
  records.set(entryPath,{...records.get(entryPath),attachments:{art:{key:'other/private/file'}}});
  await assert.rejects(()=>Review.file(db,competitionId,formId,entryId,'art',{get:async()=>Buffer.from('wrong')}),error=>error.status===404);
 });
+
+test('eligible in-person registration attendance is audited and revision safe',async()=>{
+ const {db,records}=harness();
+ records.set('competitions/'+competitionId,{status:'live-assessment',adminUids:['admin'],config:{method:'in-person'}});
+ records.set(entryPath,{...records.get(entryPath),competitionPhase:'registration',eligibilityReview:{status:'eligible',revision:1}});
+ const done=await Review.attendance(db,actor,{competitionId,formId,id:entryId,status:'present',note:'Signed in at venue',revision:0},canManage);
+ assert.equal(done.attendance.status,'present');assert.equal(records.get(entryPath).attendance.revision,1);
+ assert.equal(records.get('auditLog/audit-1').action,'competition.attendance_recorded');
+ await assert.rejects(Review.attendance(db,actor,{competitionId,formId,id:entryId,status:'absent',note:'',revision:0},canManage),error=>error.status===409);
+ records.set('competitions/'+competitionId,{status:'results-published',adminUids:['admin'],config:{method:'in-person'}});
+ await assert.rejects(Review.attendance(db,actor,{competitionId,formId,id:entryId,status:'absent',note:'',revision:1},canManage),error=>error.status===409);
+});

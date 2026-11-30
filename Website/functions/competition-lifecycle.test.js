@@ -26,8 +26,29 @@ test('stage movement follows configured order and stops before unfinished assess
  assert.equal(L.advance(base(),'coming-soon','submission-open',[form()],{now}).to,'submission-open');
  assert.equal(L.advance(base(),'submission-open','submission-closed',[],{now}).to,'submission-closed');
  assert.equal(L.advance(base(),'submission-closed','eligibility-review',[],{now}).to,'eligibility-review');
- assert.throws(()=>L.advance(base(),'eligibility-review','initial-judging',[],{now}),/not enabled/);
+ assert.throws(()=>L.advance(base(),'eligibility-review','initial-judging',[],{now}),/configured/);
  const cancellable={...base(),stages:[...base().stages,'cancelled']};
  assert.throws(()=>L.advance(cancellable,'coming-soon','cancelled',[],{now}),/cancellation reason/);
  assert.equal(L.advance(cancellable,'coming-soon','cancelled',[],{reason:'Withdrawn',now}).to,'cancelled');
+});
+
+test('judging and voting stages require approved work and a verified voting window',()=>{
+ const config=M.cleanConfig({...base(),stages:['draft','coming-soon','submission-open','submission-closed','eligibility-review','initial-judging','shortlisting','community-voting','final-judging','awaiting-approval','completed'],voting:{enabled:true,method:'one-per-person',limit:1,verification:true},scoring:{judging:70,voting:30,automatic:0,winnerCount:1},schedule:{...base().schedule,votingOpen:'2026-11-01T00:00:00.000Z',votingClose:'2027-01-01T00:00:00.000Z'}});
+ assert.throws(()=>L.advance(config,'eligibility-review','initial-judging',[],{now}),/anonymous judging packet/);
+ assert.equal(L.advance(config,'eligibility-review','initial-judging',[],{now,approvedPackets:1}).to,'initial-judging');
+ assert.throws(()=>L.advance(config,'initial-judging','shortlisting',[],{now}),/final judge assessment/);
+ assert.equal(L.advance(config,'initial-judging','shortlisting',[],{now,finalScores:1}).to,'shortlisting');
+ assert.equal(L.advance(config,'shortlisting','community-voting',[],{now,approvedPackets:1}).to,'community-voting');
+ assert.throws(()=>L.advance(config,'awaiting-approval','completed',[],{now}),/approval/);
+});
+
+test('free in-person and hybrid registration reuse verified linked forms',()=>{
+ const registration=M.cleanConfig({...base(),method:'in-person',stages:['draft','registration-open','registration-closed','completed'],schedule:{registrationOpen:'2026-11-01T00:00:00.000Z',registrationClose:'2027-01-01T00:00:00.000Z'}});
+ const linked={...form(),competitionPhase:'registration'};
+ assert.doesNotThrow(()=>L.entryReadiness(registration,'registration-open',[linked],now));
+ assert.throws(()=>L.entryReadiness(registration,'submission-open',[form()],now),/participation method/);
+ const hybrid=M.cleanConfig({...registration,method:'hybrid'});
+ assert.doesNotThrow(()=>L.entryReadiness(hybrid,'registration-open',[linked],now));
+ const quiz=M.cleanConfig({...registration,method:'online-assessment'});
+ assert.throws(()=>L.entryReadiness(quiz,'registration-open',[linked],now),/participation method/);
 });

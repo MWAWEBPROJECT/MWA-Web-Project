@@ -4,7 +4,7 @@ const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const identifier=(value,label)=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(value))fail(400,'Choose a valid '+label+'.');return value};
 const entryId=value=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))fail(400,'Choose a valid entry.');return value};
 const reviewOf=row=>row.eligibilityReview||{status:'pending',revision:0,reason:''};
-const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,formTitle:row.formTitle,review:reviewOf(row)}};
+const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,formTitle:row.formTitle,review:reviewOf(row),attendance:row.attendance||{status:'not-recorded',revision:0}}};
 
 async function formFor(db,competitionId,formId){
  const form=await db.doc('registrationForms/'+identifier(formId,'form')).get();
@@ -55,4 +55,19 @@ async function decide(db,actor,{competitionId,formId,id,status,reason,revision},
  });
 }
 
-module.exports={list,detail,file,decide,summary,reviewOf};
+async function attendance(db,actor,{competitionId,formId,id,status,note,revision},canManage){
+ identifier(competitionId,'competition');identifier(formId,'form');entryId(id);
+ if(!['present','absent','excused'].includes(status)||typeof note!=='string'||note.length>1000||!Number.isSafeInteger(revision)||revision<0)fail(400,'Choose attendance and the current revision.');
+ return db.runTransaction(async tx=>{
+  const [competition,form,entry]=await Promise.all([tx.get(db.doc('competitions/'+competitionId)),tx.get(db.doc('registrationForms/'+formId)),tx.get(db.doc('registrationForms/'+formId+'/responses/'+id))]);
+  if(!competition.exists||!canManage(actor,competition.data())||!form.exists||form.data().competitionId!==competitionId||!entry.exists||entry.data().competitionId!==competitionId)fail(404,'Competition registration not found.');
+  if(!['in-person','hybrid'].includes(competition.data().config?.method)||entry.data().competitionPhase!=='registration')fail(409,'Attendance applies to in-person competition registrations.');
+  if(!['registration-closed','eligibility-review','preliminary-assessment','initial-judging','live-assessment'].includes(competition.data().status)||entry.data().eligibilityReview?.status!=='eligible')fail(409,'Only eligible registrations can have attendance recorded before results.');
+  const previous=entry.data().attendance||{status:'not-recorded',revision:0};if(previous.revision!==revision)fail(409,'Attendance changed. Reload the registration.');
+  const stamp=new Date().toISOString(),record={status,note:note.trim(),revision:revision+1,recordedAt:stamp,recordedBy:actor.uid};
+  tx.update(db.doc('registrationForms/'+formId+'/responses/'+id),{attendance:record});
+  tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-attendance',entityId:id,competitionId,formId,action:'competition.attendance_recorded',userId:actor.uid,userEmail:actor.email,timestamp:stamp,from:previous.status,to:status,revision:record.revision});
+  return {attendance:record};
+ });
+}
+module.exports={list,detail,file,decide,attendance,summary,reviewOf};
