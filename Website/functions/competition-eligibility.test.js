@@ -33,3 +33,11 @@ test('guardian email challenge requires the correct code and clears its verifier
  assert.deepEqual(await V.confirmGuardian(db,{challengeId:challenge.challengeId,sessionId:input.sessionId,code},'b'.repeat(48)),{verified:true,challengeId:challenge.challengeId});
  assert.equal(records.get('_competitionGuardianChallenges/'+challenge.challengeId).codeVerifier,null);
 });
+
+test('category age bounds are enforced by the server using the selected category',()=>{
+ const contest={timezone:'Australia/Sydney',eligibility:{guardianConsent:false},categories:[{id:'under12',name:'Under 12',eligibilityOverride:{minAge:0,maxAge:11}},{id:'teens',name:'Teens',eligibilityOverride:{minAge:12,maxAge:17}}]};
+ assert.throws(()=>E.validate(contest,{dateOfBirth:'2016-01-01'},now),/Choose a competition category/);
+ assert.deepEqual(E.validate(contest,{categoryId:'under12',dateOfBirth:'2016-01-01'},now),{categoryId:'under12',dateOfBirth:'2016-01-01',age:10,minor:true});
+ assert.throws(()=>E.validate(contest,{categoryId:'teens',dateOfBirth:'2016-01-01'},now),/age requirements/);
+ assert.throws(()=>E.validate(contest,{categoryId:'unknown',dateOfBirth:'2016-01-01'},now),/Choose a competition category/);
+});

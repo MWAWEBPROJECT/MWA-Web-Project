@@ -21,13 +21,27 @@ test('results calculate from accepted final judging and verified ballots, then r
  const {db,records}=harness();const preview=await R.savePreview(db,owner,id,3,()=>true);
  assert.equal(preview.result.rows.length,2);assert.equal(preview.result.rows[0].entryId,a);assert.equal(preview.result.approvedAt,null);
  await assert.rejects(R.approve(db,{uid:'other',email:'other@example.org'},id,{digest:preview.result.digest,reason:''},owner.email),error=>error.status===403);
- const approved=await R.approve(db,owner,id,{digest:preview.result.digest,reason:''},owner.email);
+ const approved=await R.approve(db,owner,id,{digest:preview.result.digest,selectedWinnerEntryIds:[a],reason:''},owner.email);
  assert.ok(approved.result.approvedAt);
  await assert.rejects(R.current(db,id,true),error=>error.status===404);
  records.set('competitions/'+id,{...records.get('competitions/'+id),status:'results-published'});
  assert.equal((await R.current(db,id,true)).winnerEntryId,a);
  records.set('competitions/'+id,{...records.get('competitions/'+id),status:'archived'});
  assert.equal((await R.current(db,id,true)).rows[0].title,'Entry A');
+});
+test('category entries rank separately and require a winner in each category',async()=>{
+ const {db,records}=harness();
+ const config={...logo,categories:[{id:'adults',name:'Adults'},{id:'children',name:'Children'}]};
+ records.set('competitions/'+id,{...records.get('competitions/'+id),config});
+ for(const [entryId,categoryId] of [[a,'adults'],[b,'children']]){const path='competitionJudgingPackets/'+id+'/entries/'+entryId;records.set(path,{...records.get(path),categoryId});}
+ const preview=await R.savePreview(db,owner,id,3,()=>true);
+ assert.equal(preview.result.groups.length,2);
+ assert.deepEqual(preview.result.groups.map(group=>group.rows[0].rank),[1,1]);
+ await assert.rejects(R.approve(db,owner,id,{digest:preview.result.digest,selectedWinnerEntryIds:[a],reason:''},owner.email),error=>error.status===400);
+ const approved=await R.approve(db,owner,id,{digest:preview.result.digest,selectedWinnerEntryIds:[a,b],reason:''},owner.email);
+ assert.deepEqual(approved.result.selectedWinnerEntryIds,[a,b]);
+ records.set('competitions/'+id,{...records.get('competitions/'+id),status:'results-published'});
+ assert.deepEqual((await R.current(db,id,true)).rows.map(row=>row.categoryName),['Adults','Children']);
 });
 test('edited judging packets require a fresh final score before results can be calculated',async()=>{
  const {db,records}=harness(),path='competitionJudgingPackets/'+id+'/entries/'+a;

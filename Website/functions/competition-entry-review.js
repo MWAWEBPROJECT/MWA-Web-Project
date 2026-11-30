@@ -4,7 +4,7 @@ const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const identifier=(value,label)=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(value))fail(400,'Choose a valid '+label+'.');return value};
 const entryId=value=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))fail(400,'Choose a valid entry.');return value};
 const reviewOf=row=>row.eligibilityReview||{status:'pending',revision:0,reason:''};
-const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,formTitle:row.formTitle,review:reviewOf(row),attendance:row.attendance||{status:'not-recorded',revision:0}}};
+const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,categoryId:row.eligibility?.categoryId||null,formTitle:row.formTitle,review:reviewOf(row),attendance:row.attendance||{status:'not-recorded',revision:0}}};
 
 async function formFor(db,competitionId,formId){
  const form=await db.doc('registrationForms/'+identifier(formId,'form')).get();

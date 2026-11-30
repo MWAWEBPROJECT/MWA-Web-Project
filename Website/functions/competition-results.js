@@ -1,4 +1,5 @@
 'use strict';
+const {createHash}=require('node:crypto');
 const Engine=require('./competition-engine');
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -28,10 +29,21 @@ async function calculate(db,competitionId){
    const count=await db.collection(votePath(competitionId)).where('entryId','==',packet.id).where('valid','==',true).count().get();
    votes=count.data().count;
   }
-  entries.push({id:packet.id,eligible:true,assessments,votes,automaticScore:row.automaticScore||0});
+  entries.push({id:packet.id,categoryId:row.categoryId||null,eligible:true,assessments,votes,automaticScore:row.automaticScore||0});
  }
  if(!entries.length)fail(409,'No currently eligible reviewed entries remain.');
- const snapshot=Engine.calculate(record.config,entries);
+ if(record.config.categories?.length&&entries.some(entry=>!record.config.categories.some(category=>category.id===entry.categoryId)))fail(409,'A reviewed entry has no valid competition category.');
+ const categories=record.config.categories?.length?record.config.categories.map(({id,name})=>({id,name})): [{id:'general',name:'Overall'}];
+ const calculatedAt=new Date().toISOString(),groups=[];
+ for(const category of categories){
+  const selected=entries.filter(entry=>(entry.categoryId||'general')===category.id);
+  if(!selected.length)continue;
+  const result=Engine.calculate(record.config,selected,{calculatedAt});
+  groups.push({categoryId:category.id,name:category.name,winnerCount:Math.min(result.winnerCount,result.rows.length),requiresTieDecision:result.requiresTieDecision,rows:result.rows.map(row=>({...row,categoryId:category.id})),digest:result.digest});
+ }
+ if(!groups.length||groups.reduce((sum,group)=>sum+group.rows.length,0)!==entries.length)fail(409,'A reviewed entry has no valid competition category.');
+ const snapshot={calculatedAt,method:record.config.assessment.method,weights:{judging:record.config.scoring.judging,voting:record.config.scoring.voting,automatic:record.config.scoring.automatic},winnerCount:record.config.scoring.winnerCount,normalisation:'votes-relative-to-highest-verified-count-per-category',tieRule:record.config.scoring.tieRule,requiresTieDecision:groups.some(group=>group.requiresTieDecision),groups,rows:groups.flatMap(group=>group.rows)};
+ snapshot.digest=createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
  return {competitionId,configVersion:record.configVersion,competitionRevision:record.revision,...snapshot};
 }
 async function savePreview(db,actor,competitionId,revision,canManage){
@@ -44,12 +56,12 @@ async function savePreview(db,actor,competitionId,revision,canManage){
   const [current,previous]=await Promise.all([tx.get(db.doc('competitions/'+competitionId)),tx.get(ref)]);
   if(!current.exists||current.data().status!=='awaiting-approval'||current.data().revision!==revision||current.data().configVersion!==snapshot.configVersion)fail(409,'The competition changed. Recalculate results.');
   if(previous.exists&&previous.data().approvedAt)fail(409,'Approved results cannot be replaced.');
-  tx.set(ref,{...snapshot,approvedAt:null,approvedBy:null,selectedWinnerEntryId:null,preparedAt:stamp,preparedBy:actor.uid,revision:(previous.data()?.revision||0)+1});
+  tx.set(ref,{...snapshot,approvedAt:null,approvedBy:null,selectedWinnerEntryId:null,selectedWinnerEntryIds:[],preparedAt:stamp,preparedBy:actor.uid,revision:(previous.data()?.revision||0)+1});
   tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-result',entityId:competitionId,competitionId,action:'competition.results_calculated',userId:actor.uid,userEmail:actor.email,timestamp:stamp,digest:snapshot.digest});
  });
  return {result:{...snapshot,approvedAt:null}};
 }
-async function approve(db,actor,competitionId,{digest,selectedWinnerEntryId,reason},ownerEmail){
+async function approve(db,actor,competitionId,{digest,selectedWinnerEntryId,selectedWinnerEntryIds,reason},ownerEmail){
  if(actor.email!==ownerEmail)fail(403,'Only the MWA Super Admin can approve competition results.');
  if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||typeof reason!=='string'||reason.length>1000)fail(400,'Review the result digest and approval note.');
  return db.runTransaction(async tx=>{
@@ -57,11 +69,12 @@ async function approve(db,actor,competitionId,{digest,selectedWinnerEntryId,reas
   if(!competition.exists||competition.data().status!=='awaiting-approval'||!previous.exists||previous.data().approvedAt)fail(409,'Results are not awaiting approval.');
   const result=previous.data();if(result.digest!==digest||result.competitionRevision!==competition.data().revision||result.configVersion!==competition.data().configVersion)fail(409,'Results changed. Recalculate before approval.');
   if(result.requiresTieDecision&&!reason.trim())fail(400,'Record how the winner-line tie was resolved.');
-  const winners=result.rows.filter(row=>row.rank<=result.winnerCount);
-  if(winners.length!==result.winnerCount&&!selectedWinnerEntryId)fail(400,'Choose an entry for the tied winner position.');
-  if(selectedWinnerEntryId&&!winners.some(row=>row.entryId===selectedWinnerEntryId))fail(400,'Choose a tied entry from the calculated winner group.');
-  const stamp=new Date().toISOString(),updated={approvedAt:stamp,approvedBy:actor.uid,selectedWinnerEntryId:selectedWinnerEntryId||winners[0]?.entryId||null,approvalReason:reason.trim(),revision:result.revision+1};
-  tx.update(ref,updated);tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-result',entityId:competitionId,competitionId,action:'competition.results_approved',userId:actor.uid,userEmail:actor.email,timestamp:stamp,digest,selectedWinnerEntryId:updated.selectedWinnerEntryId,reason:updated.approvalReason});
+  const chosen=Array.isArray(selectedWinnerEntryIds)?selectedWinnerEntryIds:selectedWinnerEntryId?[selectedWinnerEntryId]:[];
+  if(new Set(chosen).size!==chosen.length)fail(400,'Choose each winner only once.');
+  for(const group of result.groups){const groupChosen=chosen.filter(id=>group.rows.some(row=>row.entryId===id)),candidates=group.rows.filter(row=>row.rank<=group.winnerCount);if(groupChosen.length!==group.winnerCount||groupChosen.some(id=>!candidates.some(row=>row.entryId===id)))fail(400,'Choose the configured number of winners in each category.');}
+  if(chosen.length!==result.groups.reduce((sum,group)=>sum+group.winnerCount,0))fail(400,'Choose winners only from the calculated categories.');
+  const stamp=new Date().toISOString(),updated={approvedAt:stamp,approvedBy:actor.uid,selectedWinnerEntryId:chosen[0]||null,selectedWinnerEntryIds:chosen,approvalReason:reason.trim(),revision:result.revision+1};
+  tx.update(ref,updated);tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-result',entityId:competitionId,competitionId,action:'competition.results_approved',userId:actor.uid,userEmail:actor.email,timestamp:stamp,digest,selectedWinnerEntryIds:chosen,reason:updated.approvalReason});
   return {result:{...result,...updated}};
  });
 }
@@ -69,7 +82,7 @@ async function current(db,competitionId,publicOnly=false){
  if(!validId(competitionId))fail(400,'Choose a competition.');
  const [competition,snap]=await Promise.all([db.doc('competitions/'+competitionId).get(),db.doc(resultPath(competitionId)).get()]);
  if(!competition.exists||!snap.exists)fail(404,'Results are not available.');
- if(publicOnly){if(!['results-published','award-distribution','completed','archived'].includes(competition.data().status)||!snap.data().approvedAt)fail(404,'Results are not published.');const rows=await Promise.all(snap.data().rows.map(async row=>{const packet=await db.doc(packetPath(competitionId)+'/'+row.entryId).get();return {entryId:row.entryId,rank:row.rank,title:packet.exists&&packet.data().approved?packet.data().title:'Reviewed entry'}}));return {rows,winnerEntryId:snap.data().selectedWinnerEntryId};}
+ if(publicOnly){if(!['results-published','award-distribution','completed','archived'].includes(competition.data().status)||!snap.data().approvedAt)fail(404,'Results are not published.');const rows=await Promise.all(snap.data().rows.map(async row=>{const packet=await db.doc(packetPath(competitionId)+'/'+row.entryId).get();return {entryId:row.entryId,rank:row.rank,categoryId:row.categoryId,categoryName:snap.data().groups?.find(group=>group.categoryId===row.categoryId)?.name||'Overall',title:packet.exists&&packet.data().approved?packet.data().title:'Reviewed entry'}}));return {rows,winnerEntryId:snap.data().selectedWinnerEntryId,winnerEntryIds:snap.data().selectedWinnerEntryIds||[snap.data().selectedWinnerEntryId].filter(Boolean)};}
  return {result:snap.data()};
 }
 module.exports={calculate,savePreview,approve,current};

@@ -45,7 +45,7 @@ async function savePacket(db,actor,competitionId,{formId,responseId,title,descri
   if((previous.data()?.revision||0)!==revision)fail(409,'This judging packet changed. Reload it.');
   if(approved&&identityChecked!==true)fail(400,'Confirm the packet has been checked for identifying details.');
   if(approved&&(!title.trim()||!description.trim()&&!imageFieldId))fail(400,'Add a description or reviewed image before approving the packet.');
-  const updated={competitionId,formId,responseId,reference:entry.data().reference,title:title.trim(),description:description.trim(),imageFieldId,approved,revision:revision+1,entryReviewRevision:entry.data().eligibilityReview.revision,automaticScore:entry.data().automaticScore??null,updatedAt:stamp(),updatedBy:actor.uid,createdAt:previous.data()?.createdAt||stamp()};
+  const updated={competitionId,formId,responseId,reference:entry.data().reference,title:title.trim(),description:description.trim(),imageFieldId,approved,revision:revision+1,entryReviewRevision:entry.data().eligibilityReview.revision,categoryId:entry.data().eligibility?.categoryId||null,automaticScore:entry.data().automaticScore??null,updatedAt:stamp(),updatedBy:actor.uid,createdAt:previous.data()?.createdAt||stamp()};
   tx.set(ref,updated);audit(db,tx,actor,approved?'competition.judge_packet_approved':'competition.judge_packet_saved',competitionId,{formId,responseId,revision:updated.revision,approved});
   return {packet:{id:responseId,...updated}};
  });
