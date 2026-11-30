@@ -13,6 +13,7 @@ const Voting=require('./competition-voting');
 const Results=require('./competition-results');
 const Participant=require('./competition-participant');
 const Deliverables=require('./competition-deliverables');
+const Certificates=require('./competition-certificates');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -29,6 +30,8 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
   if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
+  if(path==='/certificate/verify'&&req.method==='GET')return res.json(await Certificates.verify(db,req.query.reference));
+  if(path==='/certificate/check-name'&&req.method==='POST'){if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));return res.json(await Certificates.verifyName(db,req.body?.reference,req.body?.name,req.ip,competitionSecret));}
   if((path==='/mine'&&req.method==='GET')||(['/mine/edit','/mine/withdraw'].includes(path)&&req.method==='POST')){
    if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in to see your entries.');
@@ -52,6 +55,12 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    if(path==='/deliverables/mine'&&req.method==='GET')return res.json(await Deliverables.mine(db,identity,docId(req.query.id),req.query.entryId));
    if(path==='/deliverables/upload'&&req.method==='POST')return res.json(await Deliverables.upload(db,identity,docId(req.body?.id),req.body?.entryId,req.body?.deliverableId,req.body?.file,attachmentStorage));
    fault(405,'Method not allowed.');
+  }
+  if(path==='/certificates/mine'&&req.method==='GET'){
+   if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Verify the entry contact.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your contact again.');}
+   return res.json(await Certificates.mine(db,identity,docId(req.query.id),docId(req.query.formId),req.query.entryId));
   }
   if(path==='/judge-invitation'||path==='/judge-declaration'){
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in with the email that received the invitation.');
@@ -82,6 +91,9 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   if(path==='/deliverables'&&req.method==='GET'){const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Deliverables.list(db,null,id,req.query.entryId));}
   if(path==='/deliverables/review'&&req.method==='POST')return res.json(await Deliverables.review(db,actor,docId(body.id),body.entryId,body.deliverableId,body,canManage));
   if(path==='/deliverables/file'&&req.method==='GET'){const id=docId(req.query.id),bytes=await Deliverables.privateFile(db,actor,id,req.query.entryId,req.query.deliverableId,canManage,attachmentStorage);res.set('Cache-Control','private, no-store');res.set('Content-Type','application/octet-stream');res.set('Content-Disposition','attachment; filename="mwa-competition-deliverable"');return res.send(bytes);}
+  if(path==='/certificates'&&req.method==='GET')return res.json(await Certificates.list(db,actor,docId(req.query.id),docId(req.query.formId),req.query.entryId,canManage));
+  if(path==='/certificates/issue'&&req.method==='POST')return res.json(await Certificates.issue(db,actor,{...body,competitionId:docId(body.competitionId)},canManage));
+  if(path==='/certificates/revoke'&&req.method==='POST')return res.json(await Certificates.revoke(db,actor,{...body,competitionId:docId(body.competitionId)},canManage));
   if(path==='/ballots'&&req.method==='GET'){const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Voting.reviewBallots(db,id,req.query.after||''));}
   if(path==='/ballots/invalidate'&&req.method==='POST')return res.json(await Voting.invalidate(db,actor,docId(body.id),body.ballotId,body.reason,canManage));
   if(path==='/results'&&req.method==='GET'){
