@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 
-const fields=[['entryConfirmation','Entry confirmation'],['eligibilityDecision','Eligibility decision'],['certificateAvailable','Certificate available'],['deliverableReview','Winner file review']];
+const fields=[['entryConfirmation','Entry confirmation'],['eligibilityDecision','Eligibility decision']];
 export default function CompetitionNotificationSettings({competitionId,api,isSuperAdmin}){
  const [settings,setSettings]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{if(!competitionId)return;let live=true;setBusy(true);api('/notifications?id='+encodeURIComponent(competitionId)).then(value=>{if(live)setSettings(value)}).catch(problem=>{if(live)setError(problem.message)}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[competitionId]);

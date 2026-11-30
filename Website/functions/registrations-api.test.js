@@ -12,9 +12,9 @@ test('expiry is exclusive at the next Sydney midnight and unpublished forms are 
 test('form saves normalize legacy introductions and persist validated rich-text runs',async()=>{
  const records=new Map(),db={
   doc:path=>({path,id:path.split('/').at(-1)}),
-  collection:name=>({doc:()=>({path:name+'/'+randomUUID()})}),
+  collection:name=>({doc:()=>({path:name+'/'+randomUUID()}),where:()=>({limit:()=>({collectionQuery:true})})}),
   runTransaction:work=>work({
-   get:async ref=>{const value=records.get(ref.path);return {exists:value!==undefined,data:()=>value};},
+   get:async ref=>{if(ref.collectionQuery)return {docs:[]};const value=records.get(ref.path);return {exists:value!==undefined,data:()=>value};},
    set:(ref,value)=>records.set(ref.path,value),
    delete:ref=>records.delete(ref.path),
    create:(ref,value)=>records.set(ref.path,value),
