@@ -12,6 +12,7 @@ const Assessments=require('./competition-assessments');
 const Voting=require('./competition-voting');
 const Results=require('./competition-results');
 const Participant=require('./competition-participant');
+const Deliverables=require('./competition-deliverables');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -23,7 +24,7 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
  try{
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
   if(req.method==='POST'&&(!origins.has(req.get('Origin'))||!req.is('application/json')))fault(403,'Use the MWA website and JSON requests.');
-  if(req.method==='POST'&&Buffer.byteLength(JSON.stringify(req.body||{}))>250000)fault(413,'Competition configuration is too large.');
+  if(req.method==='POST'&&Buffer.byteLength(JSON.stringify(req.body||{}))>(req.path.endsWith('/deliverables/upload')?7500000:250000))fault(413,'Competition request is too large.');
   const path=req.path.replace(/^\/api\/competitions/,'').replace(/\/$/,'')||'/';
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
@@ -43,6 +44,14 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Verify your email to vote.');
    let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your email again.');}
    return res.json(await Voting.cast(db,identity,docId(req.body?.id),req.body?.entryId));
+  }
+  if(['/deliverables/mine','/deliverables/upload'].includes(path)){
+   if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Verify the winning entry contact.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your contact again.');}
+   if(path==='/deliverables/mine'&&req.method==='GET')return res.json(await Deliverables.mine(db,identity,docId(req.query.id),req.query.entryId));
+   if(path==='/deliverables/upload'&&req.method==='POST')return res.json(await Deliverables.upload(db,identity,docId(req.body?.id),req.body?.entryId,req.body?.deliverableId,req.body?.file,attachmentStorage));
+   fault(405,'Method not allowed.');
   }
   if(path==='/judge-invitation'||path==='/judge-declaration'){
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in with the email that received the invitation.');
@@ -70,6 +79,9 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
    return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate,fields:d.data().fields||[]})),more:forms.size>100});
   }
+  if(path==='/deliverables'&&req.method==='GET'){const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Deliverables.list(db,null,id,req.query.entryId));}
+  if(path==='/deliverables/review'&&req.method==='POST')return res.json(await Deliverables.review(db,actor,docId(body.id),body.entryId,body.deliverableId,body,canManage));
+  if(path==='/deliverables/file'&&req.method==='GET'){const id=docId(req.query.id),bytes=await Deliverables.privateFile(db,actor,id,req.query.entryId,req.query.deliverableId,canManage,attachmentStorage);res.set('Cache-Control','private, no-store');res.set('Content-Type','application/octet-stream');res.set('Content-Disposition','attachment; filename="mwa-competition-deliverable"');return res.send(bytes);}
   if(path==='/results'&&req.method==='GET'){
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Results.current(db,id));
   }

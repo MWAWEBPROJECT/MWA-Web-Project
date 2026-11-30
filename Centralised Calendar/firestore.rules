@@ -92,6 +92,7 @@ service cloud.firestore {
     match /competitionCategoryCounts/{path=**} { allow read, write: if false; }
     match /competitionCategoryParticipants/{path=**} { allow read, write: if false; }
     match /competitionEntryVersions/{path=**} { allow read, write: if false; }
+    match /competitionDeliverables/{path=**} { allow read, write: if false; }
     match /competitions/{path=**} { allow read, write: if false; }
     match /competitionTemplates/{path=**} { allow read, write: if false; }
     match /competitionConfigs/{path=**} { allow read, write: if false; }

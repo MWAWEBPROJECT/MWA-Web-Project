@@ -18,6 +18,8 @@ async function mine(db,identity,competitionId,secret){
  const {method,contact}=verifiedContact(identity);
  const competition=await db.doc('competitions/'+competitionId).get();
  if(!competition.exists)fail(404,'Competition not found.');
+ const result=['results-published','award-distribution','completed','archived'].includes(competition.data().status)?await db.doc('competitionResults/'+competitionId).get():null;
+ const winnerIds=result?.exists&&result.data().approvedAt?(result.data().selectedWinnerEntryIds||[result.data().selectedWinnerEntryId]):[];
  const items=[];
  for(const phase of ['registration','submission']){
   const indexId=I.participantId(secret,competitionId,phase,method+'\0'+contact);
@@ -30,7 +32,7 @@ async function mine(db,identity,competitionId,secret){
    if(!response.exists)continue;
    const data=response.data();
    if(data.competitionId!==competitionId||data.competitionPhase!==phase||data.contactVerification?.method!==method||data.contactVerification?.contact!==contact)continue;
-   items.push({id:response.id,formId:link.formId,reference:data.reference,phase,createdAt:data.createdAt,editRevision:data.editRevision||0,canEdit:I.phaseOpen(competition.data(),phase),categoryId:data.eligibility?.categoryId||null,reviewStatus:data.eligibilityReview?.status||'pending',withdrawalRequestedAt:data.withdrawalRequestedAt||null,withdrawalDecision:data.withdrawalDecision?.status||null,attendanceStatus:data.attendance?.status||null,answers:data.answers||{},fields:(data.fields||[]).filter(field=>!['image','document','consent'].includes(field.type)).map(field=>({id:field.id,label:field.label,type:field.type,description:field.description||'',showWhen:field.showWhen||null,options:field.options||[],required:field.required})),files:Object.entries(data.attachments||{}).map(([fieldId,file])=>({fieldId,name:file.name,type:file.type}))});
+   items.push({id:response.id,formId:link.formId,reference:data.reference,phase,createdAt:data.createdAt,editRevision:data.editRevision||0,canEdit:I.phaseOpen(competition.data(),phase),isWinner:winnerIds.includes(response.id),categoryId:data.eligibility?.categoryId||null,reviewStatus:data.eligibilityReview?.status||'pending',withdrawalRequestedAt:data.withdrawalRequestedAt||null,withdrawalDecision:data.withdrawalDecision?.status||null,attendanceStatus:data.attendance?.status||null,answers:data.answers||{},fields:(data.fields||[]).filter(field=>!['image','document','consent'].includes(field.type)).map(field=>({id:field.id,label:field.label,type:field.type,description:field.description||'',showWhen:field.showWhen||null,options:field.options||[],required:field.required})),files:Object.entries(data.attachments||{}).map(([fieldId,file])=>({fieldId,name:file.name,type:file.type}))});
   }
  }
  items.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
