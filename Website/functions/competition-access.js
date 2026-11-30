@@ -1,5 +1,6 @@
 'use strict';
 const I=require('./competition-identity');
+const Judge=require('./competition-judge-registration');
 const fault=(status,message)=>{throw Object.assign(new Error(message),{status})};
 async function verify(db,form,{proof,authorization,getAuth,secret}={}){
  if(typeof secret!=='string'||secret.length<32)fault(503,'Competition verification is not configured.');
@@ -23,6 +24,12 @@ async function verify(db,form,{proof,authorization,getAuth,secret}={}){
  const participantRef=db.doc('_competitionParticipantIndex/'+I.participantId(secret,form.competitionId,form.competitionPhase,identity.method+'\0'+identity.contact));
  return {competition,identity,challengeRef,sessionIdHash,participantRef};
 }
+function judgeExclusionRef(db,competitionId,config,identity){
+ if(!config?.eligibility?.excludeAssignedJudges)return null;
+ if(identity?.method!=='email')fault(403,'Verify your email to enter this competition.');
+ return Judge.ref(db,competitionId,identity.contact);
+}
+function rejectAssignedJudge(snapshot){if(snapshot?.exists)fault(403,'Appointed judges cannot enter this competition.');}
 function validateContactAnswers(fields,answers,identity){
  if(!identity)return;
  for(const field of fields){
@@ -32,4 +39,4 @@ function validateContactAnswers(fields,answers,identity){
   if(normal!==identity.contact)fault(400,'Use your verified contact in the matching form field.');
  }
 }
-module.exports={verify,validateContactAnswers};
+module.exports={verify,validateContactAnswers,judgeExclusionRef,rejectAssignedJudge};

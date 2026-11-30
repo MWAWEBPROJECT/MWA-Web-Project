@@ -23,6 +23,11 @@ test('guardian proof matches competition, phase, email, session and expiry',()=>
  for(const value of [{email:'other@example.org'},{competitionId:'other'},{phase:'registration'},{sessionIdHash:'other'},{now:now+1001}])assert.equal(E.challengeValid(proof,{...context,...value}),false);
 });
 function fixture(){const records=new Map([['competitions/contest',{publicVisibility:true,status:'submission-open',config:{eligibility:{guardianConsent:true},fees:{entry:0,registration:0},schedule:{submissionOpen:'2026-01-01T00:00:00.000Z',submissionClose:'2099-01-01T00:00:00.000Z'}}}]]);const snap=path=>({exists:records.has(path),data:()=>records.get(path)});const ref=path=>({path,id:path.split('/').at(-1),get:async()=>snap(path),update:async value=>records.set(path,{...records.get(path),...value})});const db={doc:ref,runTransaction:async work=>work({get:async r=>snap(r.path),set:(r,value)=>records.set(r.path,value),create:(r,value)=>records.set(r.path,value),update:(r,value)=>records.set(r.path,{...records.get(r.path),...value})})};return {db,records}}
+test('appointed-judge exclusion requires email before starting verification',async()=>{
+ const {db,records}=fixture();records.get('competitions/contest').config.eligibility.excludeAssignedJudges=true;
+ await assert.rejects(V.start(db,{competitionId:'contest',phase:'submission',method:'mobile',contact:'0412345678',sessionId:'abcdefghijklmnop'},'test-ip','b'.repeat(48),async()=>{}),error=>error.status===403&&/email/.test(error.message));
+ assert.equal([...records.keys()].some(key=>key.startsWith('_competitionVerificationLimits/')),false);
+});
 test('guardian email challenge requires the correct code and clears its verifier',async()=>{
  const {db,records}=fixture(),messages=[];
  const input={competitionId:'contest',phase:'submission',email:'Parent@Example.org',sessionId:'abcdefghijklmnop'};

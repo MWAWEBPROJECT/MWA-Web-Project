@@ -22,6 +22,7 @@
     "maxEntries": 1,
     "guardianConsent": true,
     "membershipVerification": false,
+    "excludeAssignedJudges": true,
     "declarations": [
       "I am not an MWA Executive Committee member or appointed judge.",
       "I have declared any relevant conflict of interest.",

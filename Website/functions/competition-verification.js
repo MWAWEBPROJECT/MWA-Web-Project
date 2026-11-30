@@ -11,6 +11,7 @@ async function start(db,input,ip,secret,sendEmail){
  if(typeof competitionId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(competitionId)||!['registration','submission'].includes(phase))fault(400,'Choose a valid competition stage.');
  const sessionIdHash=I.sessionHash(input.sessionId),selectedContact=I.contact(method,input.contact),competition=(await db.doc('competitions/'+competitionId).get()).data();
  if(!I.phaseOpen(competition,phase))fault(410,'Competition entries are not open at this stage.');
+ if(competition.config?.eligibility?.excludeAssignedJudges&&method!=='email')fault(403,'Verify your email to enter this competition.');
  const id=crypto.randomBytes(32).toString('base64url'),code=method==='email'?String(crypto.randomInt(100000,1000000)):null,now=Date.now(),bucket=Math.floor(now/900000);
  const limits=[['contact',selectedContact,3],['ip',ip||'unknown',10],['global','all',100]].map(([kind,value,max])=>({ref:db.doc('_competitionVerificationLimits/'+I.hmac(secret,kind,kind+'\0'+value+'\0'+bucket)),max}));
  const ref=challengeRef(db,id);

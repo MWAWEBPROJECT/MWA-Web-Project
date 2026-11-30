@@ -78,6 +78,11 @@ test('four distinct competition entry flows remain isolated in real Firestore tr
    let guardianVerification=null;
    if(item.guardian){const challengeId=randomBytes(32).toString('base64url'),sessionId='synthetic-guardian-session',guardianRef=db.doc('_competitionGuardianChallenges/'+challengeId);await guardianRef.set({purpose:'competition-guardian',competitionId,phase:item.phase,method:'email',contact:item.eligibility.guardianEmail,sessionIdHash:Identity.sessionHash(sessionId),status:'verified',expiresAt:Date.now()+600000,verifiedAt:Date.now()});guardianVerification={challengeId,sessionId};}
    const payload={revision:1,requestId,answers:item.answers,eligibility:item.eligibility||null,guardianVerification};
+   if(item.name==='logo'){
+    const judgeRef=JudgeRegistration.ref(db,competitionId,email);await judgeRef.set({email,active:true,status:'invited'});
+    await assert.rejects(Registration.submit(db,formId,payload,'synthetic-'+item.name,storage,{authorization:'Bearer synthetic',getAuth,secret}),error=>error.status===403&&/judges/.test(error.message));
+    await judgeRef.delete();
+   }
    const result=await Registration.submit(db,formId,payload,'synthetic-'+item.name,storage,{authorization:'Bearer synthetic',getAuth,secret});
    assert.match(result.reference,/^MWA-R-/);
    const responseId=createHash('sha256').update(formId+':'+requestId).digest('hex'),path=`registrationForms/${formId}/responses/${responseId}`,response=(await db.doc(path).get()).data();

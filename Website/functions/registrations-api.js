@@ -144,6 +144,8 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  if(form.revision!==input.revision)throw fault(409,'The form changed. Reload it and review your answers.');
  let competition=null,identity=null,challengeRef=null,participantRef=null,sessionIdHash=null;
  if(form.competitionId){({competition,identity,challengeRef,participantRef,sessionIdHash}=await CompetitionAccess.verify(db,form,{proof:input.verification,authorization:competitionSecurity.authorization,getAuth:competitionSecurity.getAuth,secret:competitionSecurity.secret}));}
+ const judgeExclusionRef=competition?CompetitionAccess.judgeExclusionRef(db,form.competitionId,competition.config,identity):null;
+ if(judgeExclusionRef)CompetitionAccess.rejectAssignedJudge(await judgeExclusionRef.get());
  if((rateBefore.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
  const errors=(await model).validateAnswers(form.fields,input.answers);
  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
@@ -176,7 +178,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
   await db.runTransaction(async tx=>{
    created=false;
    const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
-   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null,guardianSnap=guardianRef?await tx.get(guardianRef):null,categoryCountSnap=categoryCountRef?await tx.get(categoryCountRef):null,categoryPersonSnap=categoryPersonRef?await tx.get(categoryPersonRef):null;
+   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null,guardianSnap=guardianRef?await tx.get(guardianRef):null,categoryCountSnap=categoryCountRef?await tx.get(categoryCountRef):null,categoryPersonSnap=categoryPersonRef?await tx.get(categoryPersonRef):null,judgeExclusionSnap=judgeExclusionRef?await tx.get(judgeExclusionRef):null;
    if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
    const current=formSnap.data();
    if(!formSnap.exists||!open(current))throw fault(410,'This form is closed or no longer available.');
@@ -184,6 +186,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
    if(competition){
     const active=competitionSnap?.data(),maxEntries=active?.config?.eligibility?.maxEntries||1;
     if(!CompetitionIdentity.phaseOpen(active,current.competitionPhase)||!(active.configVersion>0))throw fault(410,'This competition is not accepting entries.');
+    if(active.config?.eligibility?.excludeAssignedJudges){if(!judgeExclusionRef)throw fault(403,'Verify your email to enter this competition.');CompetitionAccess.rejectAssignedJudge(judgeExclusionSnap);}
     if(challengeRef&&!CompetitionIdentity.challengeValid(challengeSnap?.data(),{competitionId:current.competitionId,phase:current.competitionPhase,method:identity.method,selectedContact:identity.contact,sessionIdHash}))throw fault(403,'Your contact verification expired. Verify again.');
     const checked=CompetitionEligibility.validate(active.config,input.eligibility);
     if(checked?.guardianConsent&&identity?.method==='email'&&checked.guardianEmail===identity.contact)throw fault(400,'Use a separate parent or guardian email address.');
