@@ -47,7 +47,7 @@ export default function CompetitionAdmin(){
  {step==='forms'&&<CompetitionForms id={draft.id} canBuild={session.canAccess('form-builder')} eligibility={c.eligibility}/>}
  {step==='entries'&&<CompetitionEntryReview competitionId={draft.id} method={c.method} categories={c.categories} api={api}/>}
  {step==='judging-setup'&&<CompetitionJudgingSetup competitionId={draft.id} api={api}/>}
- {step==='deliverables'&&draft.id&&<CompetitionDeliverablesAdmin competition={draft} api={api}/>}
+ {step==='deliverables'&&draft.id&&<CompetitionDeliverablesAdmin competition={draft} api={api} isSuperAdmin={session.isOwner}/>}
  {step==='vote-review'&&draft.id&&<CompetitionVoteReview competition={draft} api={api}/>}
  {step==='results'&&draft.id&&<CompetitionResultsAdmin competition={draft} api={api} isSuperAdmin={session.isOwner}/>}
  {step==='notifications'&&<CompetitionNotificationSettings competitionId={draft.id} api={api} isSuperAdmin={session.isOwner}/>}
