@@ -41,6 +41,18 @@ test('real Firestore transaction enforces timed quiz submission and attempt budg
   await assert.rejects(Registration.submit(db,formId,{revision:1,requestId:randomUUID(),answers:{question:'Madinah'}},'synthetic-ip',null,{authorization:'Bearer synthetic',getAuth,secret}),error=>error.status===410);
   await assert.rejects(Attempts.start(db,competitionId,formId,access.participantRef,config),error=>error.status===409);
   const responses=await db.collection(`registrationForms/${formId}/responses`).get();assert.equal(responses.size,1);
+  const coordinator={uid:'coordinator',email:'coordinator@example.invalid'},canManage=()=>true;
+  await EntryReview.decide(db,coordinator,{competitionId,formId,id:responseId,status:'eligible',reason:'',revision:0},canManage);
+  await db.doc('competitions/'+competitionId).update({status:'eligibility-review',revision:1});
+  await JudgeSetup.savePacket(db,coordinator,competitionId,{formId,responseId,title:'Knowledge quiz response',description:'Verified scored response',imageFieldId:'',approved:true,identityChecked:true,revision:0},canManage);
+  await db.doc('competitions/'+competitionId).update({status:'awaiting-approval'});
+  const preview=await Results.savePreview(db,coordinator,competitionId,1,canManage);
+  assert.equal(preview.result.rows[0].automatic,100);
+  await Results.approve(db,{uid:'super-admin',email:OWNER_EMAIL},competitionId,{digest:preview.result.digest,selectedWinnerEntryIds:[responseId],reason:'Synthetic quiz approval'},OWNER_EMAIL);
+  await db.doc('competitions/'+competitionId).update({status:'results-published'});
+  assert.deepEqual((await Results.current(db,competitionId,true)).winnerEntryIds,[responseId]);
+  const certificate=await Certificates.issue(db,coordinator,{competitionId,formId,entryId:responseId,kind:'winner',recipientName:'Quiz Participant'},canManage);
+  assert.equal((await Certificates.verify(db,certificate.certificate.reference)).status,'valid');
  }finally{await deleteApp(app)}
 });
 
@@ -51,14 +63,14 @@ test('four distinct competition entry flows remain isolated in real Firestore tr
   const open=new Date(Date.now()-60000).toISOString(),close=new Date(Date.now()+3600000).toISOString(),bytes=await sharp({create:{width:4,height:4,channels:3,background:'#317253'}}).png().toBuffer(),image={name:'sample.png',type:'image/png',data:bytes.toString('base64')};
   const getAuth=()=>({verifyIdToken:async()=>({uid:'synthetic-participant',email,email_verified:true,firebase:{sign_in_provider:'password'}})});
   const basic=(name,type,method,extra={})=>Model.cleanConfig({name,type,method,description:'Synthetic acceptance entry',instructions:'Synthetic instructions',contactEmail:'admin@muhammadiwelfare.org.au',terms:'Synthetic terms',schedule:{registrationOpen:open,registrationClose:close,submissionOpen:open,submissionClose:close},eligibility:{maxEntries:1},stages:['draft',method==='in-person'?'registration-open':'submission-open','completed'],...extra});
-  const logo=Model.cleanConfig({...require('./fixtures/logo-design-2026-2027.draft.json'),schedule:{submissionOpen:open,submissionClose:close}});
+  const logo=Model.cleanConfig({...require('./fixtures/logo-design-2026-2027.draft.json'),schedule:{submissionOpen:open,submissionClose:close,votingOpen:open,votingClose:close}});
   const cases=[
-   {name:'recitation',config:basic('Quran Recitation','quran-recitation','in-person',{categories:[{id:'adults',name:'Adults',eligibilityOverride:{minAge:18},participantLimit:30}]}),phase:'registration',fields:[{id:'name',type:'text',label:'Participant name',required:true,options:[]}],answers:{name:'Synthetic Participant'},eligibility:{categoryId:'adults',dateOfBirth:'1990-01-01'}},
+   {name:'recitation',config:basic('Quran Recitation','quran-recitation','in-person',{categories:[{id:'adults',name:'Adults',eligibilityOverride:{minAge:18},participantLimit:30}],assessment:{method:'weighted',criteria:[{id:'recitation',name:'Recitation',weight:100}]}}),phase:'registration',fields:[{id:'name',type:'text',label:'Participant name',required:true,options:[]}],answers:{name:'Synthetic Participant'},eligibility:{categoryId:'adults',dateOfBirth:'1990-01-01'}},
    {name:'photography',config:basic('Photography','photography','online-submission',{schedule:{registrationOpen:open,registrationClose:close,submissionOpen:open,submissionClose:close,votingOpen:open,votingClose:close},assessment:{method:'weighted',criteria:[{id:'quality',name:'Quality',weight:100}]},voting:{enabled:true,method:'one-per-person',limit:1,verification:true},scoring:{judging:70,voting:30,automatic:0}}),phase:'submission',fields:[{id:'photo',type:'image',label:'Photograph',required:true,options:[]}],answers:{photo:image}},
-   {name:'children-art',config:basic('Children Art','art','online-submission',{eligibility:{maxAge:17,guardianConsent:true,maxEntries:1}}),phase:'submission',fields:[{id:'art',type:'image',label:'Artwork',required:true,options:[]}],answers:{art:image},eligibility:{dateOfBirth:'2017-06-01',guardianName:'Synthetic Guardian',guardianEmail:'guardian@example.invalid',guardianConsent:true},guardian:true},
+   {name:'children-art',config:basic('Children Art','art','online-submission',{eligibility:{maxAge:17,guardianConsent:true,maxEntries:1},assessment:{method:'weighted',criteria:[{id:'creativity',name:'Creativity',weight:100}]}}),phase:'submission',fields:[{id:'art',type:'image',label:'Artwork',required:true,options:[]}],answers:{art:image},eligibility:{dateOfBirth:'2017-06-01',guardianName:'Synthetic Guardian',guardianEmail:'guardian@example.invalid',guardianConsent:true},guardian:true},
    {name:'logo',config:logo,phase:'submission',fields:logo.form.submission,answers:{entry:image,description:'Original synthetic design',usedAi:'No',originality:true},eligibility:{dateOfBirth:'1990-01-01'}}
   ];
-  const responsePaths=[];let photoContext;
+  const responsePaths=[],contexts=new Map();let photoContext;
   for(const item of cases){
    const competitionId=randomUUID(),formId=randomUUID(),requestId=randomUUID(),status=item.phase==='registration'?'registration-open':'submission-open';
    const form={published:true,expiresAt:close,revision:1,title:item.name+' entry',purpose:'Synthetic acceptance',description:'Synthetic',eventId:'',competitionId,competitionPhase:item.phase,fields:item.fields};
@@ -73,6 +85,7 @@ test('four distinct competition entry flows remain isolated in real Firestore tr
    if(item.name==='recitation')assert.equal(response.eligibility.categoryId,'adults');
    if(item.name==='children-art')assert.equal(response.guardianVerification.verifiedAt>0,true);
    if(item.name!=='recitation'){const key=item.name==='logo'?'entry':item.name==='children-art'?'art':'photo';assert(response.attachments[key]?.key);assert.equal(response.answers[key].data,undefined);assert.deepEqual(files.get(response.attachments[key].key),bytes);}
+   contexts.set(item.name,{competitionId,formId,responseId,config:item.config,phase:item.phase});
    if(item.name==='photography')photoContext={competitionId,formId,responseId};
    responsePaths.push(path);
   }
@@ -96,5 +109,35 @@ test('four distinct competition entry flows remain isolated in real Firestore tr
   const certificate=await Certificates.issue(db,actor,{competitionId,formId,entryId:responseId,kind:'winner',recipientName:'Synthetic Participant'},canManage);
   assert.equal((await Certificates.verify(db,certificate.certificate.reference)).recipientName,undefined);
   assert.equal((await Certificates.mine(db,{uid:'synthetic-participant',email,email_verified:true},competitionId,formId,responseId)).items[0].status,'valid');
+  for(const name of ['recitation','children-art','logo']){
+   const context=contexts.get(name),id=context.competitionId,form=context.formId,entry=context.responseId;
+   await EntryReview.decide(db,actor,{competitionId:id,formId:form,id:entry,status:'eligible',reason:'',revision:0},canManage);
+   if(name==='recitation'){
+    await db.doc('competitions/'+id).update({status:'registration-closed'});
+    const marked=await EntryReview.attendance(db,actor,{competitionId:id,formId:form,id:entry,status:'present',note:'Synthetic attendance',revision:0},canManage);
+    assert.equal(marked.attendance.status,'present');
+   }
+   await db.doc('competitions/'+id).update({status:'eligibility-review'});
+   const imageFieldId=name==='recitation'?'':name==='logo'?'entry':'art';
+   const approvedPacket=await JudgeSetup.savePacket(db,actor,id,{formId:form,responseId:entry,title:name+' reviewed entry',description:'Synthetic reviewed entry',imageFieldId,approved:true,identityChecked:true,revision:0},canManage);
+   assert.equal(approvedPacket.packet.approved,true);
+   await JudgeRegistration.ref(db,id,judgeEmail).set({email:judgeEmail,active:true,status:'accepted',declaredAt:new Date().toISOString()});
+   await db.doc('competitions/'+id).update({status:'initial-judging'});
+   const criteria=Object.fromEntries(context.config.assessment.criteria.map(row=>[row.id,86]));
+   const judged=await Assessments.save(db,judgeIdentity,id,{entryId:entry,revision:0,criteria,comment:'Synthetic assessment',final:true});
+   assert.equal(judged.assessment.final,true);
+   if(context.config.scoring.voting){
+    await db.doc('competitions/'+id).update({status:'community-voting'});
+    assert.equal((await Voting.cast(db,{uid:'logo-voter',email:'logo-voter@example.invalid',email_verified:true},id,entry)).recorded,true);
+   }
+   await db.doc('competitions/'+id).update({status:'awaiting-approval'});
+   const calculated=await Results.savePreview(db,actor,id,1,canManage);
+   assert.equal(calculated.result.rows[0].entryId,entry);
+   await Results.approve(db,{uid:'super-admin',email:OWNER_EMAIL},id,{digest:calculated.result.digest,selectedWinnerEntryIds:[entry],reason:'Synthetic mock approval'},OWNER_EMAIL);
+   await db.doc('competitions/'+id).update({status:'results-published'});
+   assert.deepEqual((await Results.current(db,id,true)).winnerEntryIds,[entry]);
+   const issued=await Certificates.issue(db,actor,{competitionId:id,formId:form,entryId:entry,kind:'winner',recipientName:'Synthetic Participant'},canManage);
+   assert.equal((await Certificates.verify(db,issued.certificate.reference)).status,'valid');
+  }
  }finally{await deleteApp(app)}
 });
