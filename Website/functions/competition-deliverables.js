@@ -2,6 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const I=require('./competition-identity');
 const Attachment=require('./registration-attachment');
+const File=require('./competition-deliverable-file');
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
 const validEntry=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -30,13 +31,9 @@ async function list(db,identity,competitionId,entryId){
 }
 async function mine(db,identity,competitionId,entryId){return list(db,identity,competitionId,entryId)}
 function prepareFile(task,file){
- if(!file||typeof file!=='object'||typeof file.name!=='string'||typeof file.type!=='string')fail(400,'Choose a permitted deliverable file.');
- const extension=file.name.toLowerCase().split('.').at(-1);
- if(!task.formats.includes(extension)||!['png','jpg','jpeg','pdf'].includes(extension))fail(400,'This deliverable needs one of its listed image or PDF formats.');
- if((extension==='png'&&file.type!=='image/png')||(['jpg','jpeg'].includes(extension)&&file.type!=='image/jpeg')||(extension==='pdf'&&file.type!=='application/pdf'))fail(400,'The file name and type must agree.');
- return Attachment.prepare(file);
+ return File.prepare(task,file);
 }
-async function upload(db,identity,competitionId,entryId,deliverableId,file,store=Attachment.storage()){
+async function upload(db,identity,competitionId,entryId,deliverableId,file,store=Attachment.storage(process.env,File.MAX_BYTES)){
  const {competition}=await winner(db,identity,competitionId,entryId);
  if(!activeStages.has(competition.status))fail(409,'Winner deliverable uploads are closed.');
  if(!validId(deliverableId))fail(400,'Choose a deliverable.');
@@ -62,7 +59,7 @@ async function upload(db,identity,competitionId,entryId,deliverableId,file,store
   });
  }catch(error){try{await store.remove(objectKey)}catch(cleanup){console.error('Deliverable cleanup remains pending:',cleanup.name)}throw error;}
 }
-async function privateFile(db,actor,competitionId,entryId,deliverableId,canManage,store=Attachment.storage()){
+async function privateFile(db,actor,competitionId,entryId,deliverableId,canManage,store=Attachment.storage(process.env,File.MAX_BYTES)){
  if(!validId(competitionId)||!validEntry(entryId)||!validId(deliverableId))fail(400,'Choose a deliverable.');
  const [competition,current]=await Promise.all([db.doc('competitions/'+competitionId).get(),db.doc(path(competitionId,entryId,deliverableId)).get()]);
  if(!competition.exists||!canManage(actor,competition.data()))fail(403,'Competition Management access is required.');

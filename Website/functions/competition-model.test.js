@@ -13,7 +13,8 @@ test('logo policy and scoring are configurable data',()=>{
  assert.equal(c.assessment.criteria.reduce((sum,row)=>sum+row.weight,0),100);assert.equal(c.scoring.voting,30);assert.equal(c.prizes[0].value,1000);assert.equal(c.schedule.submissionClose,'2027-02-15T12:59:00.000Z');
 });
 test('the full logo draft fixture validates but cannot publish itself',()=>{
- const c=M.cleanConfig(logo);assert.equal(c.name,'MWA Logo Design Competition');assert.equal(c.fees.entry,0);assert.equal(c.form.registration.length,3);assert.equal(c.form.submission.length,6);assert.equal(c.deliverables.length,7);assert.equal(c.scoring.automaticPublish,false);
+ const c=M.cleanConfig(logo);assert.equal(c.name,'MWA Logo Design Competition');assert.equal(c.fees.entry,0);assert.equal(c.form.registration.length,3);assert.equal(c.form.submission.length,6);assert.equal(c.deliverables.length,9);assert.equal(c.scoring.automaticPublish,false);
+ assert.deepEqual(c.deliverables.filter(item=>['transparent-png','high-resolution-jpg','favicon-ico'].includes(item.id)).map(item=>item.formats),[['png'],['jpg','jpeg'],['ico']]);
 });
 test('invalid weights, duplicate fields and unsafe conditions are rejected',()=>{
  assert.throws(()=>M.cleanConfig({...minimal(),scoring:{judging:70,voting:30}}),/voting enabled/);

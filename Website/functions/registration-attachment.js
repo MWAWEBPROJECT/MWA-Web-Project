@@ -27,12 +27,12 @@ async function prepare(value){
   return {bytes,type:value.type,name:value.name.trim().replace(/[\\/\x00-\x1f]/g,'_'),size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex'),width:meta.width,height:meta.height};
  }catch(error){if(error.status)throw error;fail(400,'The image could not be decoded.');}
 }
-function storage(env=process.env){
+function storage(env=process.env,maxBytes=MAX_BYTES){
  const {bucket,client}=configuration(env);
  async function send(command){try{return await client.send(command)}catch(error){console.error('R2 attachment request failed:',error.name);fail(503,'Attachment storage is temporarily unavailable.');}}
  return {
   async put(objectKey,prepared){await send(new PutObjectCommand({Bucket:bucket,Key:objectKey,Body:prepared.bytes,ContentType:prepared.type,CacheControl:'private, no-store'}));},
-  async get(objectKey){const result=await send(new GetObjectCommand({Bucket:bucket,Key:objectKey}));if(result.ContentLength>MAX_BYTES)fail(503,'Stored attachment exceeds its size limit.');const parts=[];let size=0;for await(const chunk of result.Body){size+=chunk.length;if(size>MAX_BYTES)fail(503,'Stored attachment exceeds its size limit.');parts.push(chunk)}return Buffer.concat(parts,size);},
+  async get(objectKey){const result=await send(new GetObjectCommand({Bucket:bucket,Key:objectKey}));if(result.ContentLength>maxBytes)fail(503,'Stored attachment exceeds its size limit.');const parts=[];let size=0;for await(const chunk of result.Body){size+=chunk.length;if(size>maxBytes)fail(503,'Stored attachment exceeds its size limit.');parts.push(chunk)}return Buffer.concat(parts,size);},
   async remove(objectKey){await send(new DeleteObjectCommand({Bucket:bucket,Key:objectKey}));}
  };
 }

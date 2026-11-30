@@ -24,7 +24,7 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
  try{
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
   if(req.method==='POST'&&(!origins.has(req.get('Origin'))||!req.is('application/json')))fault(403,'Use the MWA website and JSON requests.');
-  if(req.method==='POST'&&Buffer.byteLength(JSON.stringify(req.body||{}))>(req.path.endsWith('/deliverables/upload')?7500000:250000))fault(413,'Competition request is too large.');
+  if(req.method==='POST'&&Buffer.byteLength(JSON.stringify(req.body||{}))>(req.path.endsWith('/deliverables/upload')?21000000:250000))fault(413,'Competition request is too large.');
   const path=req.path.replace(/^\/api\/competitions/,'').replace(/\/$/,'')||'/';
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
