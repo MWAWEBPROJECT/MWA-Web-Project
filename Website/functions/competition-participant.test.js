@@ -29,10 +29,12 @@ test('a forged index entry cannot expose another verified contact response',asyn
 test('verified participant edits text before closing and requests withdrawal with an audit trail',async()=>{
  const {db,rows}=memory(),email='first@example.org',path='registrationForms/'+formId+'/responses/'+entryId;
  rows.set('competitions/'+competitionId,{status:'submission-open',publicVisibility:true,config:{fees:{registration:0,entry:0},schedule:{}}});
- rows.set(path,{competitionId,competitionPhase:'submission',contactVerification:{method:'email',contact:email},answers:{name:'First'},fields:[{id:'name',label:'Name',type:'text',required:true}],editRevision:0});
+ rows.set('registrationForms/'+formId,{competitionId});
+ rows.set(path,{competitionId,competitionPhase:'submission',contactVerification:{method:'email',contact:email},answers:{name:'First'},fields:[{id:'name',label:'Name',type:'text',required:true}],eligibilityReview:{status:'eligible',revision:2},editRevision:0});
  const identity={uid:'visitor',email,email_verified:true};
  const edited=await Participant.change(db,identity,competitionId,{formId,entryId,editRevision:0,answers:{name:'Updated'}},'edit');
  assert.equal(edited.editRevision,1);assert.equal(rows.get(path).answers.name,'Updated');
+ assert.equal(rows.get(path).eligibilityReview.status,'pending');assert.equal(rows.get(path).eligibilityReview.revision,3);
  assert.equal(rows.get('competitionEntryVersions/'+competitionId+'/entries/'+entryId+'/versions/1').previousAnswers.name,'First');
  await assert.rejects(Participant.change(db,identity,competitionId,{formId,entryId,editRevision:0,answers:{name:'Stale'}},'edit'),error=>error.status===409);
  const withdrawn=await Participant.change(db,identity,competitionId,{formId,entryId,editRevision:1,reason:'I need to withdraw'},'withdraw');
@@ -42,6 +44,7 @@ test('verified participant edits text before closing and requests withdrawal wit
 test('another verified contact cannot edit a competition response',async()=>{
  const {db,rows}=memory();
  rows.set('competitions/'+competitionId,{status:'submission-open',publicVisibility:true,config:{fees:{registration:0,entry:0},schedule:{}}});
+ rows.set('registrationForms/'+formId,{competitionId});
  rows.set('registrationForms/'+formId+'/responses/'+entryId,{competitionId,competitionPhase:'submission',contactVerification:{method:'email',contact:'owner@example.org'},answers:{name:'Owner'},fields:[{id:'name',label:'Name',type:'text',required:true}],editRevision:0});
  await assert.rejects(Participant.change(db,{uid:'other',email:'other@example.org',email_verified:true},competitionId,{formId,entryId,editRevision:0,answers:{name:'Changed'}},'edit'),error=>error.status===404);
 });

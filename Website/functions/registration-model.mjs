@@ -4,7 +4,7 @@ export const FIELD_TYPES = [
   ['text', 'Short answer'], ['textarea', 'Long answer'], ['email', 'Email'],
   ['phone', 'Phone'], ['number', 'Number'], ['date', 'Date'],
   ['select', 'Dropdown'], ['radio', 'Multiple choice'], ['checkboxes', 'Checkboxes'],
-  ['consent', 'Consent'], ['image', 'Image upload'],
+  ['consent', 'Consent'], ['image', 'Image upload'], ['document', 'PDF document upload'],
 ];
 const standard = [
   {id:'name', label:'Full name', type:'text', required:true},
@@ -97,6 +97,7 @@ export function cleanFields(fields) {
     return clean;
   });
   if(result.filter(field=>field.type==='image').length>2)throw Error('A form may have at most two image upload questions.');
+  if(result.filter(field=>field.type==='document').length>2)throw Error('A form may have at most two PDF upload questions.');
   const ordered=consentLast(result);
   for(const [index,field] of ordered.entries())if(field.showWhen&&!ordered.slice(0,index).some(previous=>previous.id===field.showWhen.fieldId&&['select','radio','checkboxes'].includes(previous.type)&&previous.options.includes(field.showWhen.equals)))throw Error('Conditions must match a choice from an earlier question.');
   return ordered;
@@ -113,6 +114,7 @@ export function validateAnswers(fields, answers) {
     if(empty){if(field.required)errors[field.id]='This answer is required.';continue;}
     if(field.type==='consent'){if(value!==true)errors[field.id]='Select this checkbox to agree.';continue;}
     if(field.type==='image'){const fresh=value&&typeof value==='object'&&!Array.isArray(value)&&typeof value.name==='string'&&value.name.length<=160&&['image/jpeg','image/png','image/webp'].includes(value.type)&&typeof value.data==='string'&&value.data.length<=6990512;const saved=value&&typeof value==='object'&&typeof value.fileId==='string'&&/^[a-f0-9]{64}$/.test(value.fileId)&&typeof value.name==='string';if(!fresh&&!saved)errors[field.id]='Choose a PNG, JPEG or WebP image up to 5 MB.';continue;}
+    if(field.type==='document'){const fresh=value&&typeof value==='object'&&!Array.isArray(value)&&typeof value.name==='string'&&value.name.length<=160&&value.type==='application/pdf'&&typeof value.data==='string'&&value.data.length<=6990512;const saved=value&&typeof value==='object'&&typeof value.fileId==='string'&&/^[a-f0-9]{64}$/.test(value.fileId)&&typeof value.name==='string';if(!fresh&&!saved)errors[field.id]='Choose a PDF document up to 5 MB.';continue;}
     if(field.type==='checkboxes'){
       if(!Array.isArray(value)||value.length>field.options.length||new Set(value).size!==value.length||value.some(option=>!field.options.includes(option)))errors[field.id]='Choose only listed options.';
       continue;

@@ -51,7 +51,7 @@ async function editResponse(db,formId,responseId,input,actor){
   if(!snap.exists)throw fault(404,'Response not found.');
   const current=snap.data();
   if((current.editRevision||0)!==input.editRevision)throw fault(409,'This response changed. Reload responses before editing it again.');
-  for(const field of current.fields)if(['consent','image'].includes(field.type)&&JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id]))throw fault(400,'Submitted consent and attachments cannot be changed by an admin.');
+  for(const field of current.fields)if(['consent','image','document'].includes(field.type)&&JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id]))throw fault(400,'Submitted consent and attachments cannot be changed by an admin.');
   const errors=(await model).validateAnswers(current.fields,input.answers);
   if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
   const changedFields=current.fields.filter(field=>JSON.stringify(current.answers[field.id])!==JSON.stringify(input.answers[field.id])).map(field=>field.id);
@@ -160,16 +160,16 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
   guardianRef=db.doc('_competitionGuardianChallenges/'+guardianProof.challengeId);
   if(!CompetitionEligibility.challengeValid((await guardianRef.get()).data(),{competitionId:form.competitionId,phase:form.competitionPhase,email:eligibility.guardianEmail,sessionIdHash:guardianSessionHash}))throw fault(403,'Guardian verification expired or does not match. Verify again.');
  }
- const imageFields=form.fields.filter(field=>field.type==='image'&&input.answers[field.id]!=null&&input.answers[field.id]!=='');
- if(imageFields.length>2||imageFields.some(field=>typeof input.answers[field.id]?.data!=='string'))throw fault(400,'Choose up to two image uploads for this form.');
+ const fileFields=form.fields.filter(field=>['image','document'].includes(field.type)&&input.answers[field.id]!=null&&input.answers[field.id]!=='');
+ if(fileFields.length>4||fileFields.some(field=>typeof input.answers[field.id]?.data!=='string'))throw fault(400,'Choose up to two images and two PDFs for this form.');
  const safeAnswers={...input.answers},attachments={},uploaded=[];
- const store=imageFields.length?(attachmentStorage||Attachment.storage()):null;
+ const store=fileFields.length?(attachmentStorage||Attachment.storage()):null;
  try{
-  for(const field of imageFields){
+  for(const field of fileFields){
    const prepared=await Attachment.prepare(input.answers[field.id]),objectKey=Attachment.key(id,responseId,field.id);
    await store.put(objectKey,prepared);uploaded.push(objectKey);
    attachments[field.id]={key:objectKey,digest:prepared.digest,name:prepared.name,type:prepared.type,size:prepared.size};
-   safeAnswers[field.id]={fileId:prepared.digest,name:prepared.name,type:prepared.type,size:prepared.size,width:prepared.width,height:prepared.height};
+   safeAnswers[field.id]={fileId:prepared.digest,name:prepared.name,type:prepared.type,size:prepared.size,...(prepared.width?{width:prepared.width,height:prepared.height}:{})};
   }
   let created=false;
   await db.runTransaction(async tx=>{

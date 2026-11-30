@@ -14,9 +14,13 @@ function key(formId,responseId,fieldId){
  return `registration-attachments/${formId}/${responseId}/${fieldId}/${randomUUID()}`;
 }
 async function prepare(value){
- if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.data!=='string'||value.data.length>Math.ceil(MAX_BYTES/3)*4+4||!['image/png','image/jpeg','image/webp'].includes(value.type)||typeof value.name!=='string'||value.name.length>160||!value.name.trim()||!/^[A-Za-z0-9+/]*={0,2}$/.test(value.data))fail(400,'Choose a PNG, JPEG or WebP image up to 5 MB.');
+ if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.data!=='string'||value.data.length>Math.ceil(MAX_BYTES/3)*4+4||!['image/png','image/jpeg','image/webp','application/pdf'].includes(value.type)||typeof value.name!=='string'||value.name.length>160||!value.name.trim()||!/^[A-Za-z0-9+/]*={0,2}$/.test(value.data))fail(400,'Choose a supported image or PDF up to 5 MB.');
  const bytes=Buffer.from(value.data,'base64');
- if(!bytes.length||bytes.length>MAX_BYTES||bytes.toString('base64')!==value.data)fail(400,'Choose a PNG, JPEG or WebP image up to 5 MB.');
+ if(!bytes.length||bytes.length>MAX_BYTES||bytes.toString('base64')!==value.data)fail(400,'Choose a supported image or PDF up to 5 MB.');
+ if(value.type==='application/pdf'){
+  if(!/\.pdf$/i.test(value.name)||!bytes.subarray(0,5).equals(Buffer.from('%PDF-'))||!bytes.subarray(-1024).includes(Buffer.from('%%EOF')))fail(400,'Choose a valid PDF document up to 5 MB.');
+  return {bytes,type:value.type,name:value.name.trim().replace(/[\\/\x00-\x1f]/g,'_'),size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')};
+ }
  try{
   const image=sharp(bytes,{limitInputPixels:40000000,failOn:'error'}),meta=await image.metadata();
   if(meta.format!==value.type.slice(6)||(meta.pages||1)!==1||!meta.width||!meta.height||meta.width*meta.height>40000000)fail(400,'Choose a valid single image under 40 megapixels.');

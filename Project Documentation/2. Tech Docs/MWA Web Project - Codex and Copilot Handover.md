@@ -2279,3 +2279,11 @@ Each new verified competition response now creates a private participant-index e
 - Explicitly denied browser Firestore reads/writes to private competition answer versions. The focused participant/coordinator withdrawal tests passed 11/11 and both web bundles built. Production rules remain unchanged until a later deployment.
 
 - Participant self-service and withdrawal checkpoint verification: 67 focused competition/API/shared-form tests passed, both website/calendar production bundles built, and git diff checks passed. No emulator, real mailbox/browser journey or production deployment was performed. The Logo competition is still an unpublished draft. Prior participant/category checkpoint 51426ab was pushed to the feature branch; current commit/push status follows.
+
+- Follow-up safety fix: participant answer edits now reset any prior eligibility decision to Pending with a higher review revision, invalidating old judging packets/voting eligibility. Online quiz scores are recalculated server-side from the edited answers and linked form. Added regression assertion; test outcome follows.
+
+## Shared Form Builder private PDF checkpoint — 30 November 2026
+
+- Added a PDF question type to the existing shared Form Builder, with at most two PDFs per form. PDF uploads are limited to 5 MB, require .pdf names and signature/end markers, and are stored privately in the existing R2 attachment path. Firestore responses keep only metadata; administrators can download through the existing access-checked route. Participant self-service cannot edit uploaded files. No public PDF preview or original URL was added. This is a strict basic PDF check, not full malware scanning or a complete PDF parser. Word/audio/video uploads and winner deliverables remain separate work. Tests/build/Git status follow; no production deployment.
+
+- Private PDF checkpoint verification: 80 focused competition/shared-form/attachment tests passed, both website/calendar production bundles built, Functions syntax and Git diff checks passed. The preceding self-service checkpoint was pushed as 06c87bc. No Firebase emulator/browser upload or production deployment was performed. The unrelated notification workbook remains unstaged.

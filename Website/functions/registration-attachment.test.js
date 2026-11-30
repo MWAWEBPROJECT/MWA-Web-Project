@@ -23,6 +23,20 @@ test('private image validation rejects forged type and malformed base64',async()
  await assert.rejects(Attachment.prepare({...good,type:'image/jpeg'}),error=>error.status===400);
  await assert.rejects(Attachment.prepare({...good,data:good.data+'x'}),error=>error.status===400);
 });
+test('private PDF document is signature checked and saved without exposing raw bytes in Firestore',async()=>{
+ const bytes=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'),formId=randomUUID();
+ const good={name:'statement.pdf',type:'application/pdf',data:bytes.toString('base64')};
+ assert.equal((await Attachment.prepare(good)).type,'application/pdf');
+ await assert.rejects(Attachment.prepare({...good,data:Buffer.from('<script>%%EOF').toString('base64')}),error=>error.status===400);
+ await assert.rejects(Attachment.prepare({...good,name:'statement.exe'}),error=>error.status===400);
+ const form={published:true,expiresAt:'2099-01-01T00:00:00.000Z',revision:1,title:'Document entry',purpose:'Private document',eventId:'',competitionId:'',fields:[{id:'support',type:'document',label:'Support PDF',required:true,description:'',options:[],terms:'',showWhen:null}]};
+ const {db,records}=memoryDb(formId,form),privateFiles=new Map(),storage={put:async(key,prepared)=>privateFiles.set(key,prepared.bytes),remove:async key=>privateFiles.delete(key)};
+ const input={revision:1,requestId:randomUUID(),answers:{support:good}};
+ await Registration.submit(db,formId,input,'visitor',storage);
+ const responseId=createHash('sha256').update(formId+':'+input.requestId).digest('hex'),saved=records.get('registrationForms/'+formId+'/responses/'+responseId);
+ assert.equal(saved.answers.support.data,undefined);assert.equal(saved.answers.support.width,undefined);
+ assert.deepEqual(privateFiles.get(saved.attachments.support.key),bytes);
+});
 
 test('image submission saves metadata only, deduplicates retry and keeps the original private',async()=>{
  const formId=randomUUID(),imageId='design';

@@ -40,6 +40,12 @@ test('answers enforce required fields, actual value types, choice allowlists and
  }
  assert.ok(validateAnswers(fields,[]).form);
 });
+test('shared Form Builder accepts only bounded PDF document answers',()=>{
+ const fields=cleanFields([{...makeField('document','statement'),label:'Statement',required:true}]);
+ assert.deepEqual(validateAnswers(fields,{statement:{name:'statement.pdf',type:'application/pdf',data:'JVBERi0='}}),{});
+ assert.match(validateAnswers(fields,{statement:{name:'statement.pdf',type:'image/png',data:'JVBERi0='}}).statement,/PDF/);
+ assert.throws(()=>cleanFields([makeField('document','one'),makeField('document','two'),makeField('document','three')]));
+});
 
 test('conditional questions require an earlier choice and reject hidden submitted answers',()=>{
  const fields=cleanFields([
