@@ -98,8 +98,11 @@ exports.niazSandboxDonationProjection=firestore.onDocumentWritten({document:'_st
 exports.niazReminderPreparation=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1},()=>require('./niaz-lifecycle').prepareNotices(db));
 exports.niazAnnualCarryoverScan=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-carryover').scanExistingEvents(db));
 exports.niazNotificationWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 5 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-notifications').run(db));
+exports.competitionNotificationWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 5 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./competition-notifications').run(db));
+exports.competitionCertificateNotice=firestore.onDocumentWritten({document:'competitionCertificates/{competitionId}/entries/{entryId}/items/{kind}',region:'australia-southeast1',retry:true},async event=>{await require('./competition-notifications').queueCertificate(db,event.params.competitionId,event.params.entryId,event.params.kind,event.data.before.data(),event.data.after.data());});
 exports.registrationInsightsIndex=firestore.onDocumentWritten({document:'registrationForms/{formId}/responses/{responseId}',region:'australia-southeast1',retry:true},async event=>{
  const insights=require('./form-insights'),state=require('./insights-state');
+ await require('./competition-notifications').queueEntry(db,event.params.formId,event.params.responseId,event.data.before.data(),event.data.after.data());
  await state.recordSourceChange(db,event.params.formId);
  if((await db.doc('_insightsState/config').get()).data()?.enabled===true)await insights.indexResponse(db,event.params.formId,event.params.responseId);
 });
