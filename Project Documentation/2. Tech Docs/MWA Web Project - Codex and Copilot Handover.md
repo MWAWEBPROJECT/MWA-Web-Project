@@ -2265,3 +2265,17 @@ Each new verified competition response now creates a private participant-index e
 - Broad competition suite first ran 62/63: an existing API test expected HTTP 409 for skipping a configured stage, while the current model correctly returns HTTP 400 for an invalid requested transition. Updated that stale assertion; no production stage logic changed. Combined website/calendar build passed. Retest follows.
 
 - Participant/category checkpoint verification: 63 focused competition/API/shared-form tests passed after correcting the stale stage-test expectation. Both website and embedded calendar production bundles built. Functions syntax and git diff checks passed. No Firebase emulator or real browser/email-link check was run, and nothing was deployed or merged to main. My Entries currently supports read-only history; participant edit/withdrawal still needs implementation. The unrelated notification workbook was not staged.
+
+- Added verified participant edit and withdrawal-request endpoints. Edits are limited to non-file, non-consent fields while the configured phase is open; the original answers and changed fields are versioned, and both actions are audited and revision checked. Withdrawal is a request rather than immediate erasure. Frontend, tests and verification follow.
+
+- Added participant edit/withdrawal regression tests for current revisions, immutable answer history, audit entries and cross-contact denial. Test result follows.
+
+- My Entries now exposes edit of permitted answer fields during the open phase and a withdrawal request with reason. The server preserves original answer versions, prevents file/consent edits, checks verified contact and current revision, and audits both actions. Withdrawal requests remain possible after the entry window closes; coordinator handling is still to be added. Tests/build follow. No deployment.
+
+- Added coordinator decision endpoint for competition withdrawal requests. An approval marks the entry ineligible and increments its eligibility revision so stale judging packets and public ballot visibility are invalidated; a decline records a reason without changing eligibility. Decisions are scoped, revision checked and audited before result approval. UI/tests follow.
+
+- Entry Review now displays withdrawal requests and lets a coordinator approve or decline them. The participant sees the decision; a declined request does not block further editing while the entry phase remains open. Added regression tests for approval invalidating eligibility and for result-stage lockout. Test/build outcome follows; no deployment.
+
+- Explicitly denied browser Firestore reads/writes to private competition answer versions. The focused participant/coordinator withdrawal tests passed 11/11 and both web bundles built. Production rules remain unchanged until a later deployment.
+
+- Participant self-service and withdrawal checkpoint verification: 67 focused competition/API/shared-form tests passed, both website/calendar production bundles built, and git diff checks passed. No emulator, real mailbox/browser journey or production deployment was performed. The Logo competition is still an unpublished draft. Prior participant/category checkpoint 51426ab was pushed to the feature branch; current commit/push status follows.

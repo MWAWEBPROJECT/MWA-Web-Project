@@ -28,11 +28,12 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
   if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
-  if(path==='/mine'&&req.method==='GET'){
+  if((path==='/mine'&&req.method==='GET')||(['/mine/edit','/mine/withdraw'].includes(path)&&req.method==='POST')){
    if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in to see your entries.');
    let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your contact again.');}
-   return res.json(await Participant.mine(db,identity,docId(req.query.id),competitionSecret));
+   if(path==='/mine')return res.json(await Participant.mine(db,identity,docId(req.query.id),competitionSecret));
+   return res.json(await Participant.change(db,identity,docId(req.body?.id),req.body||{},path==='/mine/edit'?'edit':'withdraw'));
   }
   if(path==='/results/public'&&req.method==='GET')return res.json(await Results.current(db,docId(req.query.id),true));
   if(path==='/ballot'&&req.method==='GET')return res.json(await Voting.list(db,docId(req.query.id)));
@@ -101,6 +102,10 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   }
   if(path==='/entry-decision'&&req.method==='POST'){
    const id=docId(body.id),result=await EntryReview.decide(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,status:body.status,reason:body.reason,revision:body.revision},canManage);
+   return res.json(result);
+  }
+  if(path==='/entry-withdrawal'&&req.method==='POST'){
+   const id=docId(body.id),result=await EntryReview.decideWithdrawal(db,actor,{competitionId:id,formId:body.formId,id:body.entryId,decision:body.decision,note:body.note,revision:body.revision},canManage);
    return res.json(result);
   }
   if(path==='/entry-attendance'&&req.method==='POST'){

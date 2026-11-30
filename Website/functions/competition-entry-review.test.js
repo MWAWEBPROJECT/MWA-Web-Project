@@ -48,3 +48,19 @@ test('eligible in-person registration attendance is audited and revision safe',a
  records.set('competitions/'+competitionId,{status:'results-published',adminUids:['admin'],config:{method:'in-person'}});
  await assert.rejects(Review.attendance(db,actor,{competitionId,formId,id:entryId,status:'absent',note:'',revision:1},canManage),error=>error.status===409);
 });
+test('coordinator approves a withdrawal and invalidates the old eligible judging decision',async()=>{
+ const {db,records}=harness();
+ records.set(entryPath,{...records.get(entryPath),eligibilityReview:{status:'eligible',revision:2},withdrawalRequestedAt:'2026-11-30T02:00:00Z',withdrawalReason:'Unable to participate'});
+ const result=await Review.decideWithdrawal(db,actor,{competitionId,formId,id:entryId,decision:'approve',note:'Confirmed with entrant',revision:0},canManage);
+ assert.equal(result.withdrawal.decision.status,'approved');
+ assert.equal(result.review.status,'ineligible');
+ assert.equal(result.review.revision,3);
+ assert.equal(records.get('auditLog/audit-1').action,'competition.withdrawal_approved');
+ await assert.rejects(Review.decideWithdrawal(db,actor,{competitionId,formId,id:entryId,decision:'approve',note:'',revision:0},canManage),error=>error.status===409);
+});
+test('withdrawal decisions are blocked after result approval begins',async()=>{
+ const {db,records}=harness();
+ records.set('competitions/'+competitionId,{status:'awaiting-approval',adminUids:['admin']});
+ records.set(entryPath,{...records.get(entryPath),withdrawalRequestedAt:'2026-11-30T02:00:00Z'});
+ await assert.rejects(Review.decideWithdrawal(db,actor,{competitionId,formId,id:entryId,decision:'decline',note:'',revision:0},canManage),error=>error.status===409);
+});

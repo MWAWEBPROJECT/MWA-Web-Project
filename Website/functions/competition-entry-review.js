@@ -4,7 +4,7 @@ const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const identifier=(value,label)=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(value))fail(400,'Choose a valid '+label+'.');return value};
 const entryId=value=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))fail(400,'Choose a valid entry.');return value};
 const reviewOf=row=>row.eligibilityReview||{status:'pending',revision:0,reason:''};
-const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,categoryId:row.eligibility?.categoryId||null,formTitle:row.formTitle,review:reviewOf(row),attendance:row.attendance||{status:'not-recorded',revision:0}}};
+const summary=snap=>{const row=snap.data();return {id:snap.id,reference:row.reference,createdAt:row.createdAt,phase:row.competitionPhase,categoryId:row.eligibility?.categoryId||null,formTitle:row.formTitle,review:reviewOf(row),withdrawal:row.withdrawalRequestedAt?{requestedAt:row.withdrawalRequestedAt,reason:row.withdrawalReason||'',decision:row.withdrawalDecision||null,revision:row.withdrawalRevision||0}:null,attendance:row.attendance||{status:'not-recorded',revision:0}}};
 
 async function formFor(db,competitionId,formId){
  const form=await db.doc('registrationForms/'+identifier(formId,'form')).get();
@@ -70,4 +70,19 @@ async function attendance(db,actor,{competitionId,formId,id,status,note,revision
   return {attendance:record};
  });
 }
-module.exports={list,detail,file,decide,attendance,summary,reviewOf};
+async function decideWithdrawal(db,actor,{competitionId,formId,id,decision,note,revision},canManage){
+ identifier(competitionId,'competition');identifier(formId,'form');entryId(id);
+ if(!['approve','decline'].includes(decision)||typeof note!=='string'||note.length>1000||!Number.isSafeInteger(revision)||revision<0)fail(400,'Choose a withdrawal decision and current revision.');
+ return db.runTransaction(async tx=>{
+  const [competition,form,entry]=await Promise.all([tx.get(db.doc('competitions/'+competitionId)),tx.get(db.doc('registrationForms/'+formId)),tx.get(db.doc('registrationForms/'+formId+'/responses/'+id))]);
+  if(!competition.exists||!canManage(actor,competition.data())||!form.exists||form.data().competitionId!==competitionId||!entry.exists||entry.data().competitionId!==competitionId)fail(404,'Competition entry not found.');
+  if(['awaiting-approval','results-published','award-distribution','completed','archived','cancelled'].includes(competition.data().status))fail(409,'This competition is past the withdrawal decision stage. Contact the MWA Super Admin.');
+  const row=entry.data();if(!row.withdrawalRequestedAt||row.withdrawalDecision||((row.withdrawalRevision||0)!==revision))fail(409,'This withdrawal request changed. Reload the entry.');
+  const stamp=new Date().toISOString(),record={status:decision==='approve'?'approved':'declined',note:note.trim(),decidedAt:stamp,decidedBy:actor.uid},update={withdrawalDecision:record,withdrawalRevision:revision+1};
+  if(decision==='approve'){const previous=reviewOf(row);update.eligibilityReview={status:'ineligible',revision:previous.revision+1,reason:'Withdrawal approved',decidedAt:stamp,decidedBy:actor.uid};}
+  tx.update(db.doc('registrationForms/'+formId+'/responses/'+id),update);
+  tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-entry',entityId:id,competitionId,formId,action:'competition.withdrawal_'+record.status,userId:actor.uid,userEmail:actor.email,timestamp:stamp,revision:update.withdrawalRevision});
+  return {withdrawal:{requestedAt:row.withdrawalRequestedAt,reason:row.withdrawalReason||'',decision:record,revision:update.withdrawalRevision},review:update.eligibilityReview||reviewOf(row)};
+ });
+}
+module.exports={list,detail,file,decide,attendance,decideWithdrawal,summary,reviewOf};
