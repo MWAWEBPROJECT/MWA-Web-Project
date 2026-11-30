@@ -82,6 +82,8 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   if(path==='/deliverables'&&req.method==='GET'){const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Deliverables.list(db,null,id,req.query.entryId));}
   if(path==='/deliverables/review'&&req.method==='POST')return res.json(await Deliverables.review(db,actor,docId(body.id),body.entryId,body.deliverableId,body,canManage));
   if(path==='/deliverables/file'&&req.method==='GET'){const id=docId(req.query.id),bytes=await Deliverables.privateFile(db,actor,id,req.query.entryId,req.query.deliverableId,canManage,attachmentStorage);res.set('Cache-Control','private, no-store');res.set('Content-Type','application/octet-stream');res.set('Content-Disposition','attachment; filename="mwa-competition-deliverable"');return res.send(bytes);}
+  if(path==='/ballots'&&req.method==='GET'){const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Voting.reviewBallots(db,id,req.query.after||''));}
+  if(path==='/ballots/invalidate'&&req.method==='POST')return res.json(await Voting.invalidate(db,actor,docId(body.id),body.ballotId,body.reason,canManage));
   if(path==='/results'&&req.method==='GET'){
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Results.current(db,id));
   }

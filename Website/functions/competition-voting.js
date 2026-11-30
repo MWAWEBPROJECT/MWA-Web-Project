@@ -37,6 +37,28 @@ async function cast(db,identity,competitionId,entryId){
   return {recorded:true,reference:packet.data().reference};
  });
 }
+async function reviewBallots(db,competitionId,after=''){
+ if(!validId(competitionId))fail(400,'Choose a competition.');
+ const competition=await db.doc('competitions/'+competitionId).get();if(!competition.exists)fail(404,'Competition not found.');
+ const collection=db.collection(votePath(competitionId));let query=collection.orderBy('createdAt','desc');
+ if(after){if(!/^[a-f0-9]{64}$/.test(after))fail(400,'Choose a valid ballot page.');const cursor=await collection.doc(after).get();if(!cursor.exists)fail(404,'Ballot page not found.');query=query.startAfter(cursor)}
+ const snap=await query.limit(51).get();
+ return {items:snap.docs.slice(0,50).map(doc=>({id:doc.id,entryId:doc.data().entryId,createdAt:doc.data().createdAt,valid:doc.data().valid===true,invalidationReason:doc.data().invalidationReason||''})),next:snap.size>50?snap.docs[49].id:null};
+}
+async function invalidate(db,actor,competitionId,ballotId,reason,canManage){
+ if(!validId(competitionId)||typeof ballotId!=='string'||!/^[a-f0-9]{64}$/.test(ballotId)||typeof reason!=='string'||!reason.trim()||reason.length>1000)fail(400,'Choose a ballot and explain why it is invalid.');
+ return db.runTransaction(async tx=>{
+  const competitionRef=db.doc('competitions/'+competitionId),competition=await tx.get(competitionRef),ballotRef=db.doc(votePath(competitionId)+'/'+ballotId),ballot=await tx.get(ballotRef),resultRef=db.doc('competitionResults/'+competitionId),result=await tx.get(resultRef);
+  if(!competition.exists||!canManage(actor,competition.data()))fail(403,'Competition Management access is required.');
+  if(!['community-voting','final-judging','awaiting-approval'].includes(competition.data().status)||result.exists&&result.data().approvedAt)fail(409,'Approved or closed results cannot be changed through vote review.');
+  if(!ballot.exists||ballot.data().competitionId!==competitionId||ballot.data().valid!==true)fail(409,'This ballot is no longer valid.');
+  const stamp=new Date().toISOString();tx.update(ballotRef,{valid:false,invalidationReason:reason.trim(),invalidatedAt:stamp,invalidatedBy:actor.uid});
+  tx.update(competitionRef,{voteRevision:(competition.data().voteRevision||0)+1});
+  if(result.exists)tx.update(resultRef,{invalidatedAt:stamp});
+  tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-vote',entityId:ballotId,competitionId,action:'competition.vote_invalidated',userId:actor.uid,userEmail:actor.email,timestamp:stamp,entryId:ballot.data().entryId,reason:reason.trim()});
+  return {valid:false,invalidatedAt:stamp,resultRecalculationRequired:result.exists};
+ });
+}
 async function image(db,competitionId,entryId){
  if(!validId(competitionId)||!validEntry(entryId))fail(400,'Choose a valid entry.');
  const competition=await db.doc('competitions/'+competitionId).get();if(!competition.exists)fail(404,'Competition not found.');active(competition.data());
@@ -46,4 +68,4 @@ async function image(db,competitionId,entryId){
  const bytes=await EntryReview.file(db,competitionId,row.formId,entryId,row.imageFieldId);
  return require('sharp')(bytes,{limitInputPixels:40000000}).rotate().resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).webp({quality:78}).toBuffer();
 }
-module.exports={active,list,cast,image};
+module.exports={active,list,cast,reviewBallots,invalidate,image};

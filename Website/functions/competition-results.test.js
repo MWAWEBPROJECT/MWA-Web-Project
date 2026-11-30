@@ -48,3 +48,17 @@ test('edited judging packets require a fresh final score before results can be c
  records.set(path,{...records.get(path),revision:2});
  await assert.rejects(R.calculate(db,id),/Minimum completed assessments/);
 });
+test('an invalidated ballot forces a fresh result calculation before approval',async()=>{
+ const {db,records}=harness(),preview=await R.savePreview(db,owner,id,3,()=>true);
+ records.set('competitionResults/'+id,{...records.get('competitionResults/'+id),invalidatedAt:'2026-11-30T00:00:00Z'});
+ await assert.rejects(R.approve(db,owner,id,{digest:preview.result.digest,selectedWinnerEntryIds:[a],reason:''},owner.email),error=>error.status===409);
+ const fresh=await R.savePreview(db,owner,id,3,()=>true);
+ assert.equal(fresh.result.invalidatedAt,undefined);
+ assert.equal(records.get('competitionResults/'+id).invalidatedAt,null);
+ assert.ok((await R.approve(db,owner,id,{digest:fresh.result.digest,selectedWinnerEntryIds:[a],reason:''},owner.email)).result.approvedAt);
+});
+test('a ballot change during result calculation rejects the stale preview',async()=>{
+ const {db,records}=harness(),original=db.runTransaction;
+ db.runTransaction=async work=>{records.set('competitions/'+id,{...records.get('competitions/'+id),voteRevision:1});return original(work)};
+ await assert.rejects(R.savePreview(db,owner,id,3,()=>true),error=>error.status===409);
+});

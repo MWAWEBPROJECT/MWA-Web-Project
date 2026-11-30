@@ -42,7 +42,7 @@ async function calculate(db,competitionId){
   groups.push({categoryId:category.id,name:category.name,winnerCount:Math.min(result.winnerCount,result.rows.length),requiresTieDecision:result.requiresTieDecision,rows:result.rows.map(row=>({...row,categoryId:category.id})),digest:result.digest});
  }
  if(!groups.length||groups.reduce((sum,group)=>sum+group.rows.length,0)!==entries.length)fail(409,'A reviewed entry has no valid competition category.');
- const snapshot={calculatedAt,method:record.config.assessment.method,weights:{judging:record.config.scoring.judging,voting:record.config.scoring.voting,automatic:record.config.scoring.automatic},winnerCount:record.config.scoring.winnerCount,normalisation:'votes-relative-to-highest-verified-count-per-category',tieRule:record.config.scoring.tieRule,requiresTieDecision:groups.some(group=>group.requiresTieDecision),groups,rows:groups.flatMap(group=>group.rows)};
+ const snapshot={calculatedAt,voteRevision:record.voteRevision||0,method:record.config.assessment.method,weights:{judging:record.config.scoring.judging,voting:record.config.scoring.voting,automatic:record.config.scoring.automatic},winnerCount:record.config.scoring.winnerCount,normalisation:'votes-relative-to-highest-verified-count-per-category',tieRule:record.config.scoring.tieRule,requiresTieDecision:groups.some(group=>group.requiresTieDecision),groups,rows:groups.flatMap(group=>group.rows)};
  snapshot.digest=createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
  return {competitionId,configVersion:record.configVersion,competitionRevision:record.revision,...snapshot};
 }
@@ -54,9 +54,9 @@ async function savePreview(db,actor,competitionId,revision,canManage){
  const stamp=new Date().toISOString(),ref=db.doc(resultPath(competitionId));
  await db.runTransaction(async tx=>{
   const [current,previous]=await Promise.all([tx.get(db.doc('competitions/'+competitionId)),tx.get(ref)]);
-  if(!current.exists||current.data().status!=='awaiting-approval'||current.data().revision!==revision||current.data().configVersion!==snapshot.configVersion)fail(409,'The competition changed. Recalculate results.');
+  if(!current.exists||current.data().status!=='awaiting-approval'||current.data().revision!==revision||current.data().configVersion!==snapshot.configVersion||(current.data().voteRevision||0)!==snapshot.voteRevision)fail(409,'The competition changed. Recalculate results.');
   if(previous.exists&&previous.data().approvedAt)fail(409,'Approved results cannot be replaced.');
-  tx.set(ref,{...snapshot,approvedAt:null,approvedBy:null,selectedWinnerEntryId:null,selectedWinnerEntryIds:[],preparedAt:stamp,preparedBy:actor.uid,revision:(previous.data()?.revision||0)+1});
+  tx.set(ref,{...snapshot,approvedAt:null,approvedBy:null,invalidatedAt:null,selectedWinnerEntryId:null,selectedWinnerEntryIds:[],preparedAt:stamp,preparedBy:actor.uid,revision:(previous.data()?.revision||0)+1});
   tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition-result',entityId:competitionId,competitionId,action:'competition.results_calculated',userId:actor.uid,userEmail:actor.email,timestamp:stamp,digest:snapshot.digest});
  });
  return {result:{...snapshot,approvedAt:null}};
@@ -67,7 +67,7 @@ async function approve(db,actor,competitionId,{digest,selectedWinnerEntryId,sele
  return db.runTransaction(async tx=>{
   const competition=await tx.get(db.doc('competitions/'+competitionId)),ref=db.doc(resultPath(competitionId)),previous=await tx.get(ref);
   if(!competition.exists||competition.data().status!=='awaiting-approval'||!previous.exists||previous.data().approvedAt)fail(409,'Results are not awaiting approval.');
-  const result=previous.data();if(result.digest!==digest||result.competitionRevision!==competition.data().revision||result.configVersion!==competition.data().configVersion)fail(409,'Results changed. Recalculate before approval.');
+  const result=previous.data();if(result.invalidatedAt||result.digest!==digest||result.competitionRevision!==competition.data().revision||result.configVersion!==competition.data().configVersion||(result.voteRevision||0)!==(competition.data().voteRevision||0))fail(409,'Results changed. Recalculate before approval.');
   if(result.requiresTieDecision&&!reason.trim())fail(400,'Record how the winner-line tie was resolved.');
   const chosen=Array.isArray(selectedWinnerEntryIds)?selectedWinnerEntryIds:selectedWinnerEntryId?[selectedWinnerEntryId]:[];
   if(new Set(chosen).size!==chosen.length)fail(400,'Choose each winner only once.');
