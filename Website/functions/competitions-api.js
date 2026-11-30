@@ -100,6 +100,12 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
    return res.json(await EntryReview.list(db,id,formId,req.query.after||''));
   }
+  if(path==='/entries/export'&&req.method==='GET'){
+   const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
+   if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
+   res.set('Cache-Control','private, no-store');
+   return res.json(await EntryReview.exportPage(db,id,formId,req.query.after||''));
+  }
   if(path==='/entry'&&req.method==='GET'){
    const id=docId(req.query.id),formId=docId(req.query.formId),competition=await db.doc('competitions/'+id).get();
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');

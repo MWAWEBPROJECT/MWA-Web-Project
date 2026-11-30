@@ -21,6 +21,19 @@ async function list(db,competitionId,formId,after=''){
  return {items:snap.docs.slice(0,50).filter(row=>row.data().competitionId===competitionId).map(summary),next:snap.size>50?snap.docs[49].id:null};
 }
 
+async function exportPage(db,competitionId,formId,after=''){
+ await formFor(db,competitionId,formId);
+ const collection=db.doc('registrationForms/'+formId).collection('responses');
+ let query=collection.orderBy('createdAt','desc');
+ if(after){const cursor=await collection.doc(entryId(after)).get();if(!cursor.exists||cursor.data().competitionId!==competitionId)fail(400,'This export page is no longer available.');query=query.startAfter(cursor)}
+ const snap=await query.limit(201).get();
+ const rows=snap.docs.slice(0,200).filter(doc=>doc.data().competitionId===competitionId).map(doc=>{
+  const data=doc.data();
+  return {id:doc.id,reference:data.reference||'',createdAt:data.createdAt||'',phase:data.competitionPhase||'',categoryId:data.eligibility?.categoryId||'',reviewStatus:reviewOf(data).status,attendanceStatus:data.attendance?.status||'',withdrawalStatus:data.withdrawalDecision?.status||'',contactMethod:data.contactVerification?.method||'',contact:data.contactVerification?.contact||'',answers:Object.fromEntries(Object.entries(data.answers||{}).filter(([,value])=>value==null||typeof value==='string'||typeof value==='number'||typeof value==='boolean'||Array.isArray(value)&&value.every(item=>typeof item==='string')))};
+ });
+ return {rows,next:snap.size>200?snap.docs[199].id:null};
+}
+
 async function detail(db,competitionId,formId,id){
  await formFor(db,competitionId,formId);
  const snap=await db.doc('registrationForms/'+formId+'/responses/'+entryId(id)).get();
@@ -85,4 +98,4 @@ async function decideWithdrawal(db,actor,{competitionId,formId,id,decision,note,
   return {withdrawal:{requestedAt:row.withdrawalRequestedAt,reason:row.withdrawalReason||'',decision:record,revision:update.withdrawalRevision},review:update.eligibilityReview||reviewOf(row)};
  });
 }
-module.exports={list,detail,file,decide,attendance,decideWithdrawal,summary,reviewOf};
+module.exports={list,exportPage,detail,file,decide,attendance,decideWithdrawal,summary,reviewOf};

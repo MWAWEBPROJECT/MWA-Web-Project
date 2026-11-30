@@ -16,6 +16,18 @@ test('competition entries list and detail stay scoped to linked form',async()=>{
  const detail=await Review.detail(db,competitionId,formId,entryId);assert.equal(detail.answers.name,'Example Entrant');assert.equal(detail.verifiedContact.contact,'entrant@example.org');
  records.set('registrationForms/'+formId,{competitionId:'other'});await assert.rejects(()=>Review.detail(db,competitionId,formId,entryId),error=>error.status===404);
 });
+test('competition entry export returns bounded scoped data without private attachments',async()=>{
+ const {db,records}=harness();
+ records.set(entryPath,{...records.get(entryPath),answers:{name:'Example Entrant',privateImage:{fileId:'secret'}},attachments:{privateImage:{key:'secret/path'}}});
+ const page=await Review.exportPage(db,competitionId,formId);
+ assert.equal(page.rows.length,1);
+ assert.equal(page.rows[0].contact,'entrant@example.org');
+ assert.equal(page.rows[0].answers.name,'Example Entrant');
+ assert.equal(page.rows[0].answers.privateImage,undefined);
+ assert.equal(JSON.stringify(page).includes('secret/path'),false);
+ records.set('registrationForms/'+formId,{competitionId:'other'});
+ await assert.rejects(Review.exportPage(db,competitionId,formId),error=>error.status===404);
+});
 test('eligibility decision is revision-safe, audited and stage-gated',async()=>{
  const {db,records}=harness();
  await assert.rejects(()=>Review.decide(db,actor,{competitionId,formId,id:entryId,status:'ineligible',reason:'',revision:0},canManage),error=>error.status===400);
