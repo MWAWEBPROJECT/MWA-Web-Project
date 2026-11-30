@@ -37,6 +37,6 @@ test('Super Admin publishes an immutable snapshot and opens only a ready configu
  assert.equal((await call('/advance',{id,revision:2,next:'submission-open',reason:''})).code,409);
  data.set('registrationForms/form-1',{competitionId:id,competitionPhase:'submission',published:true,expiresAt:'2099-01-01T00:00:00.000Z',fields:[{id:'photo',type:'image'}]});
  const opened=await call('/advance',{id,revision:2,next:'submission-open',reason:''});assert.equal(opened.code,200);assert.equal(opened.body.status,'submission-open');
- assert.equal((await call('/advance',{id,revision:3,next:'completed',reason:''})).code,409);
+ assert.equal((await call('/advance',{id,revision:3,next:'completed',reason:''})).code,400);
  assert.equal(data.get('competitionConfigs/'+id+'/versions/1').config.name,full.name);
 });

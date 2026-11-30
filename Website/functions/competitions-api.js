@@ -11,13 +11,14 @@ const JudgeRegistration=require('./competition-judge-registration');
 const Assessments=require('./competition-assessments');
 const Voting=require('./competition-voting');
 const Results=require('./competition-results');
+const Participant=require('./competition-participant');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
 function audit(db,tx,actor,action,id,details={}){tx.create(db.collection('auditLog').doc(),{module:'competitions',entityType:'competition',entityId:id,action,userId:actor.uid,userEmail:actor.email,timestamp:now(),...details});}
 function canManage(actor,record){return actor.email===OWNER_EMAIL||record.adminUids?.includes(actor.uid)===true;}
 async function auth(req,getAuth,db){const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Admin sign-in required.');let token;try{token=await getAuth().verifyIdToken(match[1],true);}catch{fault(401,'Your session expired. Sign in again.');}const actor=await resolveAdmin(db,token.uid,token,'competitions');if(!actor)fault(403,'Competition Management access is not assigned.');return actor;}
-async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppCheck}){
+async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppCheck,competitionSecret}){
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   if(!['GET','POST'].includes(req.method))fault(405,'Method not allowed.');
@@ -27,6 +28,12 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
   if(req.method==='GET'&&path==='/public')return res.json(await Public.list(db));
   const publicDetail=/^\/public\/([a-z0-9-]{1,100})$/.exec(path);
   if(req.method==='GET'&&publicDetail){const item=await Public.get(db,publicDetail[1]);if(!item)fault(404,'Competition not found.');return res.json({competition:item});}
+  if(path==='/mine'&&req.method==='GET'){
+   if(!verifyAppCheck)fault(503,'Competition security check is unavailable.');await verifyAppCheck(req.get('X-Firebase-AppCheck'));
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Sign in to see your entries.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your sign-in expired. Verify your contact again.');}
+   return res.json(await Participant.mine(db,identity,docId(req.query.id),competitionSecret));
+  }
   if(path==='/results/public'&&req.method==='GET')return res.json(await Results.current(db,docId(req.query.id),true));
   if(path==='/ballot'&&req.method==='GET')return res.json(await Voting.list(db,docId(req.query.id)));
   if(path==='/ballot-image'&&req.method==='GET'){const bytes=await Voting.image(db,docId(req.query.id),req.query.entryId);res.set('Cache-Control','private, no-store');res.set('Content-Type','image/webp');return res.send(bytes);}
@@ -43,7 +50,7 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    if(path==='/judge-declaration'&&req.method==='POST')return res.json({invitation:await JudgeRegistration.declare(db,identity,docId(req.body?.id),req.body||{})});
    fault(405,'Method not allowed.');
   }
-  if(path==='/judge-work'||path==='/judge-score'){
+  if(path==='/judge-work'||path==='/judge-score'||path==='/judge-image'){
    const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Judge sign-in required.');
    let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your session expired. Sign in again.');}
    if(path==='/judge-work'&&req.method==='GET')return res.json(await Assessments.list(db,identity,docId(req.query.id)));

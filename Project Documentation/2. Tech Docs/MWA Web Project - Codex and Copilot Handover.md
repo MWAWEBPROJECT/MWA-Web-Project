@@ -2239,3 +2239,29 @@ Category review follow-up: coordinator Entry Review displays the chosen category
 
 - Git follow-up: category eligibility and separate category rankings committed as 1ffc2dd and pushed to MWAWEBPROJECT/MWA-Web-Project branch feature/competition-management-completion. Production main/Firebase remain unchanged. This is not ready for a mock competition: private file handling is image-only, prize fulfilment/deliverables and certificates are absent, participant self-service and paid entries are absent, and the five required journeys have not been run. The Logo draft is unpublished. The unrelated notification workbook remains modified locally and unstaged.
 - Next implementation sequence: (1) complete category and team entry limits plus participant self-service; (2) generic private file/version and winner-deliverable workflow; (3) certificate templates, issuance and minimal public verification; (4) competition notification triggers and paid entry via existing Treasurer/Stripe services; (5) voting review and reports; (6) emulator and browser tests for all five competition types; (7) only then evaluate merge/deploy. Separately, live Stripe account activation remains the next payment task after the competition module checkpoint.
+
+## Competition category capacity checkpoint — 30 November 2026
+
+Registration submission transactions now enforce each category’s per-contact entry limit and unique verified-contact participant capacity. The count uses an HMAC-derived identity key and is shared between registration and submission phases so the same verified contact is not counted twice. A user can still have separate email and mobile identities; no unverified cross-channel deduplication is attempted. This is feature-branch code only; tests/build/Git/deployment status follow after verification. The Logo competition remains unpublished and live Stripe activation remains a separate next task.
+
+- Added focused transactional regression tests for category capacity and per-contact entry limits. Verification outcome follows after the test run.
+
+- Added explicit Firestore client-deny rules for the two category capacity collections; backend Admin SDK transactions alone manage their counts. The category regression tests passed 2/2. Deployment of these rules has not occurred.
+
+- Route review found the private judge image handler was nested under a guard that excluded `/judge-image`, making all judge previews return 404. Added that path to the existing verified-judge guard. Test/build status follows after verification. No deployment.
+
+- Added a route regression assertion so a verified judge image request reaches the reviewed-entry validation instead of the generic admin guard. Test outcome follows.
+
+## Competition participant history checkpoint — 30 November 2026
+
+Each new verified competition response now creates a private participant-index entry in the same transaction as the response and capacity count. The entry records only the competition, phase, form/response reference and timestamp, allowing a verified participant to retrieve their own status later. Existing responses created before this checkpoint are not backfilled; no competition has been published from this feature branch. Read API, frontend, tests, Git and deployment status follow.
+
+- Added a competition-scoped `/mine` read API using an App Check token and a verified Firebase email or phone identity. It derives the same HMAC participant keys as submission, then rechecks each linked response’s competition and verified contact before returning the participant’s own answers, status and file names. It does not expose original files. Frontend and tests follow.
+
+- Added participant read regression tests for a verified identity, unverified rejection and forged-index cross-contact isolation. Test outcome follows.
+
+- The flyer-linked competition page now includes My competition entries. Visitors can use a one-time email link or an existing verified phone account, see their own response summary and review status, and switch contacts. The voting email-link handler now leaves history links to the history panel. This feature has no edit/withdraw action yet. Build/browser acceptance follows; no deployment.
+
+- Broad competition suite first ran 62/63: an existing API test expected HTTP 409 for skipping a configured stage, while the current model correctly returns HTTP 400 for an invalid requested transition. Updated that stale assertion; no production stage logic changed. Combined website/calendar build passed. Retest follows.
+
+- Participant/category checkpoint verification: 63 focused competition/API/shared-form tests passed after correcting the stale stage-test expectation. Both website and embedded calendar production bundles built. Functions syntax and git diff checks passed. No Firebase emulator or real browser/email-link check was run, and nothing was deployed or merged to main. My Entries currently supports read-only history; participant edit/withdrawal still needs implementation. The unrelated notification workbook was not staged.

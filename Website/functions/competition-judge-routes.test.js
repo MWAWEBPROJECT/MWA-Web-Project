@@ -18,4 +18,8 @@ test('invited verified judge registers without an admin team grant',async()=>{
  const accepted=await call('/judge-declaration','POST',{id,hasConflict:false,details:'',agree:true});
  assert.equal(accepted.code,200);assert.equal(accepted.body.invitation.status,'accepted');
  assert.equal(records.get(path).declaredBy,'judge-uid');
+ records.set('competitions/'+id,{...records.get('competitions/'+id),status:'initial-judging'});
+ const image=await call('/judge-image?id=contest');
+ assert.equal(image.code,400);
+ assert.match(image.body.error,/valid reviewed entry/);
 });

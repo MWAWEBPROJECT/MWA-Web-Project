@@ -148,6 +148,9 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
  if(Object.keys(errors).length)throw fault(400,Object.values(errors)[0]);
  if(identity)CompetitionAccess.validateContactAnswers(form.fields,input.answers,identity);
  const eligibility=competition?CompetitionEligibility.validate(competition.config,input.eligibility):null;
+ const selectedCategory=eligibility?.categoryId?competition.config.categories.find(row=>row.id===eligibility.categoryId):null;
+ const categoryCountRef=selectedCategory?db.doc('competitionCategoryCounts/'+form.competitionId+'/categories/'+selectedCategory.id):null;
+ const categoryPersonRef=selectedCategory?db.doc('competitionCategoryParticipants/'+form.competitionId+'/people/'+CompetitionIdentity.participantId(competitionSecurity.secret,form.competitionId,selectedCategory.id,identity.method+'\0'+identity.contact)):null;
  let guardianRef=null,guardianSessionHash=null;
  if(eligibility?.minor&&eligibility.guardianConsent){
   if(identity?.method==='email'&&eligibility.guardianEmail===identity.contact)throw fault(400,'Use a separate parent or guardian email address.');
@@ -172,7 +175,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
   await db.runTransaction(async tx=>{
    created=false;
    const [formSnap,existing,limit]=await Promise.all([tx.get(formRef),tx.get(ref),tx.get(rateRef)]);
-   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null,guardianSnap=guardianRef?await tx.get(guardianRef):null;
+   const competitionSnap=competition?await tx.get(db.doc('competitions/'+form.competitionId)):null,challengeSnap=challengeRef?await tx.get(challengeRef):null,participantSnap=participantRef?await tx.get(participantRef):null,guardianSnap=guardianRef?await tx.get(guardianRef):null,categoryCountSnap=categoryCountRef?await tx.get(categoryCountRef):null,categoryPersonSnap=categoryPersonRef?await tx.get(categoryPersonRef):null;
    if(existing.exists){if(existing.data().digest!==digest)throw fault(409,'This submission reference was already used. Reload before sending different answers.');return;}
    const current=formSnap.data();
    if(!formSnap.exists||!open(current))throw fault(410,'This form is closed or no longer available.');
@@ -185,13 +188,21 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
     if(checked?.guardianConsent&&identity?.method==='email'&&checked.guardianEmail===identity.contact)throw fault(400,'Use a separate parent or guardian email address.');
     if(guardianRef&&(!checked?.guardianConsent||!CompetitionEligibility.challengeValid(guardianSnap?.data(),{competitionId:current.competitionId,phase:current.competitionPhase,email:checked.guardianEmail,sessionIdHash:guardianSessionHash})))throw fault(403,'Guardian verification expired or does not match. Verify again.');
     if(checked?.guardianConsent&&!guardianRef)throw fault(403,'Verify the parent or guardian email before submitting.');
-    if((participantSnap?.data()?.count||0)>=maxEntries)throw fault(409,'The entry limit for this verified contact has been reached.');
+    const activeCategory=checked?.categoryId?active.config.categories.find(row=>row.id===checked.categoryId):null;
+    if(checked?.categoryId!==eligibility?.categoryId||!!activeCategory!==!!selectedCategory)throw fault(409,'The competition categories changed. Reload before submitting.');
+    if(activeCategory){
+     const categoryCount=participantSnap?.data()?.categoryCounts?.[activeCategory.id]||0;
+     const categoryMax=activeCategory.eligibilityOverride?.maxEntries??maxEntries;
+     if(categoryCount>=categoryMax)throw fault(409,'The entry limit for this category has been reached.');
+     if(activeCategory.participantLimit!=null&&!categoryPersonSnap?.exists&&(categoryCountSnap?.data()?.count||0)>=activeCategory.participantLimit)throw fault(409,'This category is full.');
+    }else if((participantSnap?.data()?.count||0)>=maxEntries)throw fault(409,'The entry limit for this verified contact has been reached.');
    }
    if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
    const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
    await bumpSourceVersionTx(tx,db,id);
    tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,eligibility:competition?CompetitionEligibility.validate(competitionSnap.data().config,input.eligibility):null,guardianVerification:guardianRef?{challengeId:guardianRef.id,verifiedAt:guardianSnap.data().verifiedAt}:null,revision:current.revision,termsRevision:current.revision,automaticScore:competitionSnap?.data()?.config?.method==='online-assessment'?CompetitionQuiz.score(competitionSnap.data().config,current,answers):null,createdAt:new Date().toISOString()});
-   if(participantRef)tx.set(participantRef,{count:(participantSnap.data()?.count||0)+1,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});
+   if(participantRef){const previous=participantSnap.data()||{},categoryCounts={...(previous.categoryCounts||{})};if(eligibility?.categoryId)categoryCounts[eligibility.categoryId]=(categoryCounts[eligibility.categoryId]||0)+1;tx.set(participantRef,{count:(previous.count||0)+1,categoryCounts,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});tx.create(participantRef.collection('entries').doc(responseId),{competitionId:current.competitionId,phase:current.competitionPhase,formId:id,responseId,reference,createdAt:new Date().toISOString()});}
+   if(categoryPersonRef&&!categoryPersonSnap.exists){tx.create(categoryPersonRef,{competitionId:current.competitionId,categoryId:eligibility.categoryId,createdAt:new Date().toISOString()});tx.set(categoryCountRef,{count:(categoryCountSnap.data()?.count||0)+1,updatedAt:new Date().toISOString()});}
    if(challengeRef)tx.update(challengeRef,{status:'consumed',consumedAt:Date.now()});
    if(guardianRef)tx.update(guardianRef,{status:'consumed',consumedAt:Date.now()});
    tx.set(rateRef,{count:(limit.data()?.count||0)+1,expiresAt:new Date(Date.now()+3600000)});
