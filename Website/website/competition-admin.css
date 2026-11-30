@@ -29,3 +29,5 @@
 .competition-judge-roster details{max-width:300px;overflow-wrap:anywhere}.competition-judge-roster details p{margin:8px 0;font-size:13px;color:var(--ink)}
 
 .competition-results-admin{display:grid;gap:14px}.competition-results-table-wrap{max-width:100%;overflow:auto}.competition-results-admin table{width:100%;border-collapse:collapse;background:var(--surface);color:var(--ink)}.competition-results-admin th,.competition-results-admin td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}.competition-results-admin code{overflow-wrap:anywhere}.competition-results-admin .competition-field{max-width:560px}
+
+.competition-quiz-setup{display:grid;gap:14px}.competition-quiz-question{display:grid;grid-template-columns:minmax(170px,1fr) repeat(2,minmax(150px,1fr)) auto;gap:12px;align-items:end;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.competition-quiz-question strong{align-self:center}.competition-quiz-question .competition-field{margin:0}@media(max-width:700px){.competition-quiz-question{grid-template-columns:1fr}}

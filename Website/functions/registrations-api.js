@@ -9,6 +9,7 @@ const Attachment=require('./registration-attachment');
 const CompetitionIdentity=require('./competition-identity');
 const CompetitionAccess=require('./competition-access');
 const CompetitionEligibility=require('./competition-eligibility');
+const CompetitionQuiz=require('./competition-quiz');
 const FormTargets=require('./form-targets');
 const model=import('./registration-model.mjs');
 const fault=(status,message)=>Object.assign(Error(message),{status});
@@ -189,7 +190,7 @@ async function submit(db,id,input,ip,attachmentStorage,competitionSecurity={}){
    if((limit.data()?.count||0)>=10)throw fault(429,'Too many forms were submitted recently. Please try again later.');
    const answers=Object.fromEntries(current.fields.filter(field=>Object.hasOwn(safeAnswers,field.id)).map(field=>[field.id,safeAnswers[field.id]]));
    await bumpSourceVersionTx(tx,db,id);
-   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,eligibility:competition?CompetitionEligibility.validate(competitionSnap.data().config,input.eligibility):null,guardianVerification:guardianRef?{challengeId:guardianRef.id,verifiedAt:guardianSnap.data().verifiedAt}:null,revision:current.revision,termsRevision:current.revision,createdAt:new Date().toISOString()});
+   tx.create(ref,{reference,digest,answers,attachments,fields:current.fields,formTitle:current.title,purpose:current.purpose,eventId:current.eventId,competitionId:current.competitionId||'',competitionPhase:current.competitionPhase||'',competitionConfigVersion:competitionSnap?.data()?.configVersion||0,contactVerification:identity,eligibility:competition?CompetitionEligibility.validate(competitionSnap.data().config,input.eligibility):null,guardianVerification:guardianRef?{challengeId:guardianRef.id,verifiedAt:guardianSnap.data().verifiedAt}:null,revision:current.revision,termsRevision:current.revision,automaticScore:competitionSnap?.data()?.config?.method==='online-assessment'?CompetitionQuiz.score(competitionSnap.data().config,current,answers):null,createdAt:new Date().toISOString()});
    if(participantRef)tx.set(participantRef,{count:(participantSnap.data()?.count||0)+1,competitionId:current.competitionId,phase:current.competitionPhase,updatedAt:new Date().toISOString()});
    if(challengeRef)tx.update(challengeRef,{status:'consumed',consumedAt:Date.now()});
    if(guardianRef)tx.update(guardianRef,{status:'consumed',consumedAt:Date.now()});

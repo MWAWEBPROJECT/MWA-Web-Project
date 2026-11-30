@@ -60,7 +60,7 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();
    if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');
    const forms=await db.collection('registrationForms').where('competitionId','==',id).limit(101).get();
-   return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate})),more:forms.size>100});
+   return res.json({items:forms.docs.slice(0,100).map(d=>({id:d.id,title:d.data().title,published:d.data().published,competitionPhase:d.data().competitionPhase||'',expiryDate:d.data().expiryDate,fields:d.data().fields||[]})),more:forms.size>100});
   }
   if(path==='/results'&&req.method==='GET'){
    const id=docId(req.query.id),competition=await db.doc('competitions/'+id).get();if(!competition.exists||!canManage(actor,competition.data()))fault(404,'Competition not found.');return res.json(await Results.current(db,id));
