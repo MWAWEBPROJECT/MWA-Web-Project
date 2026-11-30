@@ -8,6 +8,7 @@ const Lifecycle=require('./competition-lifecycle');
 const EntryReview=require('./competition-entry-review');
 const JudgeSetup=require('./competition-judge-setup');
 const JudgeRegistration=require('./competition-judge-registration');
+const Assessments=require('./competition-assessments');
 const now=()=>new Date().toISOString();
 function fault(status,message){throw Object.assign(new Error(message),{status});}
 function docId(value){if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fault(400,'Choose a valid competition.');return value;}
@@ -29,6 +30,14 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage}){
    let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your session expired. Sign in again.');}
    if(path==='/judge-invitation'&&req.method==='GET')return res.json({invitation:await JudgeRegistration.invitation(db,identity,docId(req.query.id))});
    if(path==='/judge-declaration'&&req.method==='POST')return res.json({invitation:await JudgeRegistration.declare(db,identity,docId(req.body?.id),req.body||{})});
+   fault(405,'Method not allowed.');
+  }
+  if(path==='/judge-work'||path==='/judge-score'){
+   const match=/^Bearer (.+)$/.exec(req.get('Authorization')||'');if(!match)fault(401,'Judge sign-in required.');
+   let identity;try{identity=await getAuth().verifyIdToken(match[1],true)}catch{fault(401,'Your session expired. Sign in again.');}
+   if(path==='/judge-work'&&req.method==='GET')return res.json(await Assessments.list(db,identity,docId(req.query.id)));
+   if(path==='/judge-score'&&req.method==='POST')return res.json(await Assessments.save(db,identity,docId(req.body?.id),req.body||{}));
+   if(path==='/judge-image'&&req.method==='GET'){const bytes=await Assessments.image(db,identity,docId(req.query.id),req.query.entryId);res.set('Cache-Control','private, no-store');res.set('Content-Type','image/webp');return res.send(bytes);}
    fault(405,'Method not allowed.');
   }
   const actor=await auth(req,getAuth,db),body=req.body||{};
