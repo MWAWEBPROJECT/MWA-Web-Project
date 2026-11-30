@@ -11,4 +11,4 @@ const subscribe=clear=>{
  const changed=watchAssistantIdentity(()=>({uid:auth.currentUser?.uid}),clear);
  return onAuthStateChanged(auth,changed);
 };
-if(import.meta.env.VITE_MWA_AI_ENABLED==='true'&&window.top===window.self){const root=document.createElement('div');root.id='mwa-ai-root';document.body.append(root);createRoot(root).render(<MwaAssistant ask={ask} subscribe={subscribe}/>);}
+if(import.meta.env.VITE_MWA_AI_ENABLED==='true'&&window.top===window.self&&!/^\/competitions(?:\/|$)/.test(location.pathname)){const root=document.createElement('div');root.id='mwa-ai-root';document.body.append(root);createRoot(root).render(<MwaAssistant ask={ask} subscribe={subscribe}/>);}
