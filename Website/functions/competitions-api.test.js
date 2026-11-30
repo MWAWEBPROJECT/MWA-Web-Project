@@ -40,3 +40,21 @@ test('Super Admin publishes an immutable snapshot and opens only a ready configu
  assert.equal((await call('/advance',{id,revision:3,next:'completed',reason:''})).code,400);
  assert.equal(data.get('competitionConfigs/'+id+'/versions/1').config.name,full.name);
 });
+
+
+test('published public wording is versioned, audited and restricted to Super Admin',async()=>{
+ const {data,call}=harness(),full={...config,description:'First description',instructions:'First instructions',terms:'First terms',contactEmail:'admin@muhammadiwelfare.org.au',stages:['draft','coming-soon','submission-open']};
+ const created=await call('/create',{config:full}),id=created.body.id;
+ assert.equal((await call('/publish',{id,revision:1,confirmName:full.name})).code,200);
+ const change={id,revision:2,confirmName:full.name,description:'Corrected description',instructions:'Test entries only.',terms:'Testing only. No prize will be awarded.'};
+ assert.equal((await call('/wording',{...change,confirmName:'wrong'})).code,400);
+ const saved=await call('/wording',change);assert.equal(saved.code,200);
+ assert.equal(saved.body.configVersion,2);assert.equal(saved.body.revision,3);
+ assert.equal(data.get('competitionConfigs/'+id+'/versions/1').config.terms,'First terms');
+ assert.equal(data.get('competitionConfigs/'+id+'/versions/2').config.terms,change.terms);
+ assert.equal(data.get('competitions/'+id).config.terms,change.terms);
+ assert.equal((await call('/wording',change)).code,409);
+ assert([...data.values()].some(value=>value?.action==='competition.public_wording_updated'));
+ const other=harness('coordinator@example.org');other.data.set('competitions/'+id,data.get('competitions/'+id));
+ assert.equal((await other.call('/wording',{...change,revision:3})).code,403);
+});

@@ -183,6 +183,24 @@ async function handle(req,res,{db,getAuth,origins,attachmentStorage,verifyAppChe
     return {id,...previous,...updated};
    });return res.json(result);
   }
+  if(path==='/wording'&&req.method==='POST'){
+   if(actor.email!==OWNER_EMAIL)fault(403,'Only the MWA Super Admin can change published wording.');
+   const id=docId(body.id),revision=body.revision;
+   if(!Number.isSafeInteger(revision)||revision<1||body.confirmName===undefined)fault(400,'Confirm the current competition name and revision.');
+   const result=await db.runTransaction(async tx=>{
+    const ref=db.doc('competitions/'+id),snap=await tx.get(ref);
+    if(!snap.exists||!canManage(actor,snap.data()))fault(404,'Competition not found.');
+    const previous=snap.data();
+    if(previous.status==='draft'||previous.revision!==revision||!previous.configVersion)fault(409,'This published competition changed. Reload before saving.');
+    if(body.confirmName!==previous.config.name)fault(400,'Type the exact competition name to confirm.');
+    const config=M.cleanConfig({...previous.config,description:body.description,instructions:body.instructions,terms:body.terms});
+    if(!config.description||!config.instructions||!config.terms)fault(400,'Description, instructions and terms are required.');
+    const stamp=now(),version=previous.configVersion+1,updated={config,configVersion:version,revision:revision+1,updatedAt:stamp,updatedBy:actor.uid};
+    tx.create(db.doc('competitionConfigs/'+id+'/versions/'+version),{competitionId:id,version,config,recordedAt:stamp,recordedBy:actor.uid});
+    tx.update(ref,updated);audit(db,tx,actor,'competition.public_wording_updated',id,{configVersion:version,revision:updated.revision});
+    return {id,...previous,...updated};
+   });return res.json(result);
+  }
   if(path==='/advance'&&req.method==='POST'){
    if(actor.email!==OWNER_EMAIL)fault(403,'Only the MWA Super Admin can advance the competition stage.');
    const id=docId(body.id),revision=body.revision;

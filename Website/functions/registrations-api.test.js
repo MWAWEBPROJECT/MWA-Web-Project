@@ -13,12 +13,12 @@ test('form saves normalize legacy introductions and persist validated rich-text 
  const records=new Map(),db={
   doc:path=>({path,id:path.split('/').at(-1)}),
   collection:name=>({doc:()=>({path:name+'/'+randomUUID()}),where:()=>({limit:()=>({collectionQuery:true})})}),
-  runTransaction:work=>work({
-   get:async ref=>{if(ref.collectionQuery)return {docs:[]};const value=records.get(ref.path);return {exists:value!==undefined,data:()=>value};},
-   set:(ref,value)=>records.set(ref.path,value),
-   delete:ref=>records.delete(ref.path),
-   create:(ref,value)=>records.set(ref.path,value),
-  }),
+  runTransaction:work=>{let wrote=false;return work({
+   get:async ref=>{if(wrote)throw Error('Firestore requires all transaction reads before writes');if(ref.collectionQuery)return {docs:[]};const value=records.get(ref.path);return {exists:value!==undefined,data:()=>value};},
+   set:(ref,value)=>{wrote=true;records.set(ref.path,value)},
+   delete:ref=>{wrote=true;records.delete(ref.path)},
+   create:(ref,value)=>{wrote=true;records.set(ref.path,value)},
+  })},
  };
  const actor={uid:'forms-admin',email:'forms@example.com'},base={revision:0,title:'Community workshop',description:'Welcome everyone',purpose:'Arrange the workshop.',expiryDate:'2027-04-04',eventId:'',published:true,fields:[{id:'name',type:'text',label:'Full name',required:true,description:''}]};
  const runs=[{text:'Welcome ',bold:false},{text:'everyone',bold:true}],id=randomUUID();

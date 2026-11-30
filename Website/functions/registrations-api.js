@@ -3,7 +3,7 @@ const {createHash,randomUUID}=require('node:crypto');
 const {resolveAdmin}=require('./moduleAccess');
 const {OWNER_EMAIL}=require('./adminAccess');
 const {midnight,validDate,publicEvent,eventList}=require('./donation-records');
-const {bumpSourceVersionTx,bumpFormsVersionTx}=require('./insights-state');
+const {bumpSourceVersionTx,formsVersionRef}=require('./insights-state');
 const Poster=require('./registration-poster');
 const Attachment=require('./registration-attachment');
 const CompetitionIdentity=require('./competition-identity');
@@ -108,11 +108,12 @@ async function save(db,id,input,actor,posterStorage,reauthorize){
   for(const linked of [competition,oldCompetition])if(linked&&(!actor.modules?.includes('competitions')||actor.email!==OWNER_EMAIL&&!linked.data().adminUids?.includes(actor.uid)))throw fault(403,'Competition Management access is required for this form.');
   if((current.exists?current.data().revision:0)!==input.revision)throw fault(409,'This form changed. Reopen it before saving.');
   if(current.data()?.competitionId&&current.data().competitionId!==form.competitionId&&oldCompetition&&!['draft','coming-soon'].includes(oldCompetition.data().status))throw fault(409,'This form is already part of a competition accepting entries.');
+  const formsVersion=await (!current.exists?tx.get(formsVersionRef(db)):Promise.resolve(null));
   await FormTargets.claim(tx,db,id,current.data(),form);
   const previous=current.data()?.poster,alt=input.posterAlt!==undefined?input.posterAlt.trim():previous?.alt||'',poster=input.removePoster?null:(uploadedKey?{key:uploadedKey,size:input.posterSize||'medium',alt}:previous?{key:previous.key,size:input.posterSize||previous.size||'medium',alt}:null);
   if(previous?.key&&previous.key!==poster?.key){cleanupRef=db.collection('_registrationPosterCleanup').doc();tx.create(cleanupRef,{key:previous.key,formId:id,state:'cleanup_pending',createdAt:new Date().toISOString()});}
   const record={...form,...(poster?{poster}:{}),revision:input.revision+1,createdAt:current.exists?current.data().createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),updatedBy:actor.uid};
-  if(!current.exists)await bumpFormsVersionTx(tx,db);
+  if(formsVersion)tx.set(formsVersionRef(db),{generation:(formsVersion.data()?.generation||0)+1,updatedAt:new Date().toISOString()});
   if(uploadIntent)tx.delete(uploadIntent);
   tx.set(ref,record);
   tx.create(db.doc('registrationFormVersions/'+id+'/versions/'+String(record.revision)),{formId:id,revision:record.revision,title:record.title,description:record.description,descriptionRuns:record.descriptionRuns,purpose:record.purpose,fields:record.fields,eventId:record.eventId,competitionId:record.competitionId,competitionPhase:record.competitionPhase,expiryDate:record.expiryDate,expiresAt:record.expiresAt,published:record.published,recordedAt:record.updatedAt,recordedBy:actor.uid});
