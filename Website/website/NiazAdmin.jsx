@@ -7,6 +7,7 @@ import {niazApi,importColumns,importMapping,mapImportRows,importTemplate,readImp
 import './registrations.css';
 import './niaz.css';
 import NiazEventEditor from './NiazEventEditor.jsx';
+import NiazSponsorFields from '@calendar/components/NiazSponsorFields.jsx';
 import NiazAssignmentWorkspace from './NiazAssignmentWorkspace.jsx';
 import NiazMonthPicker from './NiazMonthPicker.jsx';
 import {getHijriSettings} from '@calendar/services/calendarSettingsService.js';
@@ -121,9 +122,7 @@ export default function NiazAdmin(){
     </details></article></td></tr>}</React.Fragment>)}</tbody></table></div>}{next&&<button className="btn alt" disabled={busy} onClick={()=>run(()=>load(tab,next))}>Load more</button>}
   </>}
   {draft&&<form className="registration-editor" onSubmit={e=>{e.preventDefault();run(async()=>{const data=await niazApi('/sponsor',draft);setDraft(null);setDirty(false);setNotice('Sponsor saved.');await load('sponsors');});}}>
-   <fieldset disabled={busy}><legend>Sponsor details</legend>{[['name','Name'],['email','Email'],['phone','Mobile']].map(([key,label])=><label key={key}>{label}<input type={key==='email'?'email':'text'} required={key==='name'} value={draft[key]} onChange={e=>{setDraft({...draft,[key]:e.target.value});setDirty(true);}}/></label>)}
-    <label>Internal notes<textarea value={draft.notes} onChange={e=>{setDraft({...draft,notes:e.target.value});setDirty(true);}}/></label>
-    {['publicConsent','active'].map(key=><label className="registration-check" key={key}><input type="checkbox" disabled={key==='publicConsent'&&!!draft.ownerKey} checked={draft[key]} onChange={e=>{setDraft({...draft,[key]:e.target.checked});setDirty(true);}}/>{key==='publicConsent'?'Explicit consent to show name publicly':'Active sponsor (uncheck to make inactive)'}</label>)}{draft.ownerKey&&<p>Verified sponsors manage their own public-name consent. Saving does not clear a pending name-review flag.</p>}<div className="registration-actions"><button type="button" className="btn alt" onClick={()=>{setDraft({...draft,name:'',email:'',phone:'',notes:''});setDirty(true);}}>Clear</button><button type="button" className="btn alt" onClick={leave}>Cancel</button><button className="btn">Save sponsor</button></div>
+   <fieldset disabled={busy}><legend>Sponsor details</legend><NiazSponsorFields value={draft} onChange={value=>{setDraft(value);setDirty(true);}}/><div className="registration-actions"><button type="button" className="btn alt" onClick={()=>{setDraft({...draft,name:'',email:'',phone:'',notes:''});setDirty(true);}}>Clear</button><button type="button" className="btn alt" onClick={leave}>Cancel</button><button className="btn">Save sponsor</button></div>
    </fieldset>
   </form>}
   {tab==='dashboard'&&!detail&&!draft&&!importData&&<form className="registration-editor" onSubmit={e=>{e.preventDefault();run(async()=>{const result=await niazApi('/events?date='+date);setEvents(result.items);});}}>
