@@ -8,8 +8,7 @@ import CompetitionMyEntries from './CompetitionMyEntries.jsx';
 import './competition-public.css';
 const date=(value,zone='Australia/Sydney')=>value?new Date(value).toLocaleString('en-AU',{timeZone:zone,day:'numeric',month:'long',year:'numeric',hour:'numeric',minute:'2-digit'}):'';
 export default function CompetitionPublic(){
- const logo=typeof document!=='undefined'?document.querySelector('img.official-logo')?.getAttribute('src')||'':'';
- return <div className="competition-portal"><header className="competition-portal-header"><div className="wrap competition-portal-brand">{logo&&<img data-cms-image="logo" src={logo} alt=""/>}<div><strong>Muhammadi Welfare Association</strong><span>Competitions</span></div></div></header>{location.pathname.replace(/\/$/,'')==='/competitions/judge'?<CompetitionJudgeRegistration/>:<CompetitionPublicPage/>}<footer className="competition-portal-footer"><div className="wrap">Muhammadi Welfare Association · Competition enquiries are handled through the contact details on the competition page.</div></footer></div>;
+ return <div className="competition-portal"><header className="competition-portal-header"><div className="wrap competition-portal-brand"><img data-cms-image="logo" alt=""/><div><strong>Muhammadi Welfare Association</strong><span>Competitions</span></div></div></header>{location.pathname.replace(/\/$/,'')==='/competitions/judge'?<CompetitionJudgeRegistration/>:<CompetitionPublicPage/>}<footer className="competition-portal-footer"><div className="wrap">Muhammadi Welfare Association · Competition enquiries are handled through the contact details on the competition page.</div></footer></div>;
 }
 function CompetitionPublicPage(){
  const entryRef=useRef(null);

@@ -59,8 +59,7 @@ export default function Registrations(){
   finally{setBusy(false);}
  }
  const ConfirmationHeading=shared?'h1':'h2';
- const logo=typeof document!=='undefined'?document.querySelector('img.official-logo')?.getAttribute('src'):'';
- return <section className="registrations-page wrap">{!shared&&<AdminBackButton label={id?'All registrations':'Back to Home'} onBack={()=>location.assign(id?'/registrations/':'/#today-panels')}/>}{(!shared||!reference)&&<><div className="registration-brand">{logo&&<img className="registration-logo" data-cms-image="logo" src={logo} alt="Muhammadi Welfare Association logo"/>}<div className="eyebrow">{shared?'MUHAMMADI WELFARE ASSOCIATION':'MWA COMMUNITY'}</div></div><h1>{form?.title||'Registrations'}</h1></>}
+ return <section className="registrations-page wrap">{!shared&&<AdminBackButton label={id?'All registrations':'Back to Home'} onBack={()=>location.assign(id?'/registrations/':'/#today-panels')}/>}{(!shared||!reference)&&<><div className="registration-brand"><img className="registration-logo" data-cms-image="logo" alt="Muhammadi Welfare Association logo"/><div className="eyebrow">{shared?'MUHAMMADI WELFARE ASSOCIATION':'MWA COMMUNITY'}</div></div><h1>{form?.title||'Registrations'}</h1></>}
 
  {!id?<RegistrationList/>:<>
  {loading&&<p role="status">Loading form...</p>}{error&&<p role="alert">{error}</p>}
