@@ -6,7 +6,17 @@ window.mwaApplyPhotos=config=>{
  if(!window.MWA_CMS_MEDIA_READY)return;
  const content=window.MWA_PUBLIC_CONTENT||{};
  for(const img of document.querySelectorAll('img[data-cms-photo]')){
-  const value=content[img.dataset.cmsPhoto];if(typeof value==='string'&&validPhoto(value)){if(value&&img.getAttribute('src')!==value)img.setAttribute('src',value);if(!value)img.removeAttribute('src');img.hidden=!value;}
+  const value=content[img.dataset.cmsPhoto];if(typeof value==='string'&&validPhoto(value)){
+   if(value&&img.getAttribute('src')!==value){
+    img.style.visibility='hidden';
+    img.onload=()=>{if(img.getAttribute('src')===value)img.style.visibility=''};
+    img.onerror=()=>{if(img.getAttribute('src')===value)img.style.visibility='hidden'};
+    img.setAttribute('src',value);
+    if(img.complete&&img.naturalWidth)img.style.visibility='';
+   }
+   if(!value){img.removeAttribute('src');img.style.visibility='hidden'}
+   img.hidden=!value;
+  }
   const alt=content[img.dataset.cmsAlt];if(typeof alt==='string')img.alt=alt;
   img.dataset.cmsResolved='true';
  }
