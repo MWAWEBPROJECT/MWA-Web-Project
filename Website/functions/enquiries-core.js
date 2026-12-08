@@ -12,7 +12,29 @@ function headers(payload,name){return (payload.headers||[]).filter(h=>h.name?.to
 function header(payload,name){return headers(payload,name)[0]||'';}
 function sender(value){const match=value.match(/<([^<>]+)>/);try{return email(match?match[1]:value)}catch{return '';}}
 function decode(data){try{return Buffer.from(data||'','base64url').toString('utf8')}catch{return '';}}
-function mailText(payload){let plain=[],html=[],files=[];function walk(part){if(part.filename)files.push(String(part.filename).slice(0,200));else if(part.mimeType==='text/plain'&&part.body?.data)plain.push(decode(part.body.data));else if(part.mimeType==='text/html'&&part.body?.data)html.push(decode(part.body.data));for(const child of part.parts||[])walk(child);}walk(payload);const original=(plain.join('\n')||html.join('\n').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<br\s*\/?\s*>|<\/p>|<\/div>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')).slice(0,50000);const short=original.split(/\nOn [^\n]{0,250}wrote:\s*\n|\n-{2,}\s*Original Message\s*-{2,}\n/i)[0].split('\n').filter(line=>!/^\s*>/.test(line)).join('\n').trim();return {body:short||original.trim()||'(No text content. This email may contain attachments.)',originalText:original,attachments:files};}
+function stripHtmlBlock(source,openPattern,closePattern){
+ let out=source;
+ for(;;){
+  const start=out.search(openPattern);
+  if(start===-1)break;
+  const tail=out.slice(start),endMatch=tail.match(closePattern);
+  if(!endMatch){out=out.slice(0,start);break;}
+  out=out.slice(0,start)+tail.slice(endMatch.index+endMatch[0].length);
+ }
+ return out;
+}
+function htmlToPlainText(raw){
+ let out=String(raw||''),prev;
+ do{
+  prev=out;
+  out=stripHtmlBlock(out,/<!--/,/-->/);
+  out=stripHtmlBlock(out,/<script(?:\s|>|\/|$)/i,/<\/script[^>]*>/i);
+  out=stripHtmlBlock(out,/<style(?:\s|>|\/|$)/i,/<\/style[^>]*>/i);
+  out=out.replace(/<br\s*\/?\s*>|<\/p\s*>|<\/div\s*>/gi,'\n').replace(/<[^>]*>/g,'');
+ }while(out!==prev);
+ return out.replace(/[<>]/g,'').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&#39;/g,"'").replace(/&amp;/gi,'&');
+}
+function mailText(payload){let plain=[],html=[],files=[];function walk(part){if(part.filename)files.push(String(part.filename).slice(0,200));else if(part.mimeType==='text/plain'&&part.body?.data)plain.push(decode(part.body.data));else if(part.mimeType==='text/html'&&part.body?.data)html.push(decode(part.body.data));for(const child of part.parts||[])walk(child);}walk(payload);const original=(plain.join('\n')||htmlToPlainText(html.join('\n'))).slice(0,50000);const short=original.split(/\nOn [^\n]{0,250}wrote:\s*\n|\n-{2,}\s*Original Message\s*-{2,}\n/i)[0].split('\n').filter(line=>!/^\s*>/.test(line)).join('\n').trim();return {body:short||original.trim()||'(No text content. This email may contain attachments.)',originalText:original,attachments:files};}
 function hasTrustedAlignedDmarc(payload,address){
  const results=headers(payload,'Authentication-Results');
  if(results.length!==1)return false;

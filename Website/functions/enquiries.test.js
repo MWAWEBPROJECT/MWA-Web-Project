@@ -27,6 +27,14 @@ test('MIME retains original text, strips quotes and lists attachments',()=>{
  const value=C.mailText({parts:[{mimeType:'text/plain',body:{data:Buffer.from(text).toString('base64url')}},{filename:'photo.jpg',mimeType:'image/jpeg'}]});
  assert.equal(value.body,'Thank you');assert.equal(value.originalText,text);assert.deepEqual(value.attachments,['photo.jpg']);
 });
+test('HTML-only inbound mail iteratively strips nested scripts, styles, comments, and never reintroduces raw tags',()=>{
+ const html='<!-- hidden --><style>body{display:none}</style><p>Salam &amp; peace&nbsp;everyone<br>Nested: <scr<script>x</script>ipt>alert(1)</script>Encoded: &lt;script&gt;alert(2)&lt;/script&gt;</p><script>unclosed';
+ const value=C.mailText({parts:[{mimeType:'text/html',body:{data:Buffer.from(html).toString('base64url')}}]});
+ assert.match(value.body,/Salam & peace everyone/);
+ assert.doesNotMatch(value.originalText,/[<>]/);
+ assert.doesNotMatch(value.originalText,/alert\(1\)|display:none|hidden|unclosed/);
+ assert.match(value.originalText,/&lt;script&gt;/);
+});
 test('notification emails include an authenticated dashboard button and safe MIME',()=>{
  const id='a'.repeat(32),job=C.notifyJob({reference:'MWA-123',name:'<visitor>',email:'visitor@example.com',topic:'General enquiry'},id,'New enquiry');
  const raw=Buffer.from(C.rawEmail({...job,messageId:C.rfcId('test')}),'base64url').toString();
