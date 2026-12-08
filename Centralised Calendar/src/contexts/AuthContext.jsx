@@ -70,10 +70,15 @@ export function AuthProvider({ children }) {
   // Public flag: hides the email/password form once the owner has signed in with Google.
   useEffect(() => {
     if (!firebaseConfigured) return undefined;
+    const onAdminLoginRoute = typeof window !== 'undefined' && (
+      window.location.pathname.startsWith('/admin') ||
+      window.location.search.includes('admin')
+    );
+    if (!user && !onAdminLoginRoute) return undefined;
     return onSnapshot(doc(db, 'calendarSettings', 'auth'),
       snap => setPasswordLoginDisabled(snap.exists() && snap.data().passwordLoginDisabled === true),
       () => setPasswordLoginDisabled(false));
-  }, []);
+  }, [user]);
 
   async function runSync(quiet=false) {
     const checkedUser=auth.currentUser,generation=sessionGeneration.current,identity=sessionIdentity(checkedUser);

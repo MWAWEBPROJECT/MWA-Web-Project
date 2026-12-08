@@ -21,7 +21,7 @@ export function RegistrationList({panel=false}){
  }
  useEffect(()=>{
   load();
-  const timer=setInterval(()=>setTime(Date.now()),1000);
+  const timer=setInterval(()=>setTime(Date.now()),60000);
   const refresh=()=>{if(!document.hidden){setTime(Date.now());load();}};
   document.addEventListener('visibilitychange',refresh);
   return()=>{request.current++;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
@@ -45,7 +45,7 @@ export default function Registrations(){
   let active=true;
   if(!/^[a-f0-9-]{36}$/.test(id)){setError('This form link is invalid.');setLoading(false);return;}
   registrationApi('/'+id).then(data=>{if(active)setForm(data.form);}).catch(problem=>{if(active)setError(problem.message);}).finally(()=>{if(active)setLoading(false);});
-  const timer=setInterval(()=>setTime(Date.now()),1000);
+  const timer=setInterval(()=>setTime(Date.now()),60000);
   return()=>{active=false;clearInterval(timer);};
  },[id]);
  async function submit(event){
