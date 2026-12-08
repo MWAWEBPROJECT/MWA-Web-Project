@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene-and-build:
+    name: Hygiene & Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Whitespace, conflict-marker & secret-tracking guard
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
+          else
+            git diff --check HEAD~1...HEAD
+          fi
+          FORBIDDEN=$(git ls-files | grep -E '(^|/)\.env($|\.(?!example$))|service-?account.*\.json$|\.(pem|key)$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Tracked credential or environment file detected:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+          if git grep -nE -- '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- ':!.github/workflows/ci.yml'; then
+            echo "::error::Private key material detected in tracked files."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            Website/package-lock.json
+            Centralised Calendar/package-lock.json
+
+      - name: Install frontend dependencies
+        run: |
+          npm --prefix Website ci
+          npm --prefix "Centralised Calendar" ci
+
+      - name: Frontend syntax checks
+        run: |
+          npm --prefix Website run lint
+          npm --prefix "Centralised Calendar" run lint
+
+      - name: Integrated Website + embedded Calendar production build
+        run: npm --prefix Website run build
+
+  frontend-tests:
+    name: Frontend Unit & SSR Render Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            Website/package-lock.json
+            Website/functions/package-lock.json
+            Centralised Calendar/package-lock.json
+            Centralised Calendar/functions/package-lock.json
+
+      - name: Install package dependencies
+        run: |
+          npm --prefix Website ci
+          npm --prefix Website/functions ci
+          npm --prefix "Centralised Calendar" ci
+          npm --prefix "Centralised Calendar/functions" ci
+
+      - name: Run Website unit & SSR render tests (incl. Admin Team owner/read-only)
+        run: npm --prefix Website test
+
+      - name: Run Centralised Calendar unit & SSR render tests
+        run: npm --prefix "Centralised Calendar" test
+
+  functions-and-emulator-tests:
+    name: Cloud Functions & Firestore Emulator Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (for Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache Firebase Firestore Emulator JAR
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-firestore-emulator-v1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            Website/package-lock.json
+            Website/functions/package-lock.json
+            Centralised Calendar/package-lock.json
+            Centralised Calendar/functions/package-lock.json
+
+      - name: Install dependencies & Firebase CLI
+        run: |
+          npm --prefix Website ci
+          npm --prefix Website/functions ci
+          npm --prefix "Centralised Calendar" ci
+          npm --prefix "Centralised Calendar/functions" ci
+          npm install --global firebase-tools@^13.29.0
+
+      - name: Cloud Functions syntax checks
+        run: |
+          npm --prefix Website/functions run check
+          npm --prefix "Centralised Calendar/functions" run lint
+
+      - name: Cloud Functions unit tests
+        run: |
+          npm --prefix Website/functions test
+          npm --prefix "Centralised Calendar/functions" test
+
+      - name: Centralised Calendar Firestore Rules & Emulator suites
+        run: npm --prefix "Centralised Calendar/functions" run test:emulator
+
+      - name: Website Firestore Rules & Emulator suites
+        run: |
+          firebase emulators:exec \
+            --config "Centralised Calendar/firebase.json" \
+            --only firestore \
+            --project demo-mwa \
+            "npm --prefix Website/functions run test:emulator"

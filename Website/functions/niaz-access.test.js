@@ -47,5 +47,5 @@ test('Private event sponsor names require Events & Booking admin access',async()
  const req=request('/admin-event-sponsors','GET',{},'token');req.query={eventId:'event1'};
  let res=response();await A.handle(req,res,opts);assert.equal(res.code,403);
  records['adminAllowlist/'+email]={uid,modules:['events-bookings']};
- res=response();await A.handle(req,res,opts);assert.equal(res.code,200);assert.deepEqual(res.body,{sponsors:[]});
+ res=response();await A.handle(req,res,opts);assert.equal(res.code,200);assert.deepEqual(res.body,{sponsors:[],testDonors:[]});
 });

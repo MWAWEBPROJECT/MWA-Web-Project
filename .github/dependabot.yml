@@ -1,0 +1,67 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "area:ci-cd"
+      - "area:ops"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/Website"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "area:website"
+      - "area:ci-cd"
+    groups:
+      website-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/Website/functions"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "area:functions"
+      - "area:ci-cd"
+    groups:
+      website-functions-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/Centralised Calendar"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "area:calendar"
+      - "area:ci-cd"
+    groups:
+      calendar-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/Centralised Calendar/functions"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "area:functions"
+      - "area:calendar"
+      - "area:ci-cd"
+    groups:
+      calendar-functions-deps:
+        patterns:
+          - "*"

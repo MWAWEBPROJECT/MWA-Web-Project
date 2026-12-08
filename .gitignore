@@ -22,9 +22,14 @@
 
 # Shared assistant handover and instructions (other project documents remain local).
 !/AGENTS.md
+!/.gitattributes
 !/.github/
 /.github/*
 !/.github/copilot-instructions.md
+!/.github/PULL_REQUEST_TEMPLATE.md
+!/.github/dependabot.yml
+!/.github/workflows/
+!/.github/workflows/**
 !/Project Documentation/
 /Project Documentation/*
 !/Project Documentation/2. Tech Docs/

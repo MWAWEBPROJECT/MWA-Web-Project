@@ -19,7 +19,9 @@ test('Real emulator transactions import 251 rows, protect consent and replay pay
   const sponsors=await db.collection('niazSponsors').get();assert.equal(sponsors.size,251);
   const assignments=await db.collection('niazSponsorships').where('eventId','==',eventId).get();assert.equal(assignments.size,251);
   const assignment=assignments.docs[0];await L.reviewAssignment(db,{id:assignment.id,revision:1,status:'approved',reason:'Synthetic annual review'},actor);
-  assert.deepEqual((await A.eventDetail(db,eventId,{publicOnly:true})).sponsors,[{name:'Private sponsor',type:'annual',role:'joint'}]);
+  const publicSponsors=(await A.eventDetail(db,eventId,{publicOnly:true})).sponsors;
+  assert.equal(publicSponsors.length,251);
+  assert.ok(publicSponsors.every(row=>row.name==='Private sponsor'&&row.type==='annual'&&row.role==='joint'));
   const sourceId=prefix+'-donation',donation={fund:'Niaz Contribution',niaz:{scope:'event',eventId},email:prefix+'-donor@example.org',amount:2000,status:'paid'};
   await db.doc('_stripeSandboxDonations/'+sourceId).set(donation);
   await L.projectSandboxDonation(db,sourceId,donation);assert.equal((await L.projectSandboxDonation(db,sourceId,donation)).replayed,true);

@@ -8,8 +8,8 @@
   "scripts": {
     "serve": "firebase emulators:start --only functions,firestore,hosting,auth",
     "deploy": "firebase deploy --only functions",
-    "test": "node --test",
-    "test:emulator": "firebase emulators:exec --config ../firebase.json --only firestore --project demo-mwa \"node --test adminBookings.emulator.test.js bookingSubmission.emulator.test.js conflictNeighborhood.emulator.test.js hijriRecovery.emulator.test.js rules.emulator.test.js submission-integration.test.js viewer-transition.test.js\"",
+    "test": "node --dns-result-order=ipv4first --test \"*.test.js\"",
+    "test:emulator": "firebase emulators:exec --config ../firebase.json --only firestore --project demo-mwa \"node --test adminBookings.emulator.test.js bookingSubmission.emulator.test.js conflictNeighborhood.emulator.test.js eventMergeService.emulator.test.js hijriRecovery.emulator.test.js rules.emulator.test.js submission-integration.test.js venueAvailability.emulator.test.js viewer-transition.test.js\"",
     "lint": "node --check index.js && node --check conflictUtils.js && node --check mailer.js && node --check hijriService.js"
   },
   "dependencies": {
