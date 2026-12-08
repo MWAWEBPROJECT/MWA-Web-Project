@@ -12,8 +12,16 @@ const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const express = require('express');
-const cors = require('cors');
+const { rateLimit } = require('express-rate-limit');
 const { jsonBody } = require('./apiBody');
+const {
+  REST_READ_LIMIT_MAX,
+  REST_WRITE_LIMIT_MAX,
+  createRestCorsMiddleware,
+  restRateLimitOptions,
+  mapRestHttpsErrorCode,
+  applyRestEventStatusDecision
+} = require('./restSecurity');
 const { commitInChunks: commitBatches } = require('./batchWrites');
 
 const { adjustedGregorianToIslamic, HIJRI_MONTHS } = require('./hijriService');
@@ -1391,8 +1399,12 @@ function icsEscape(text) {
 // account (Authorization: Bearer <token>). This is an MVP surface â€” see
 // docs/API.md for the documented contract and known limitations.
 const app = express();
-app.use(cors({ origin: true }));
+app.set('trust proxy', 1);
+app.use(createRestCorsMiddleware());
 app.use(jsonBody);
+
+const v1ReadLimiter = rateLimit(restRateLimitOptions({ limit: REST_READ_LIMIT_MAX }));
+const v1WriteLimiter = rateLimit(restRateLimitOptions({ limit: REST_WRITE_LIMIT_MAX }));
 
 async function authenticateAdmin(req) {
   const header = req.get('Authorization') || '';
@@ -1406,7 +1418,7 @@ async function authenticateAdmin(req) {
   }
 }
 
-app.get('/v1/events', async (req, res) => {
+app.get('/v1/events', v1ReadLimiter, async (req, res) => {
   try {
     const { from, to, venue, department, status, cursor: rawCursor } = req.query;
     const range = parseEventRange(from, to);
@@ -1436,7 +1448,7 @@ app.get('/v1/events', async (req, res) => {
   }
 });
 
-app.post('/v1/events', async (req, res) => {
+app.post('/v1/events', v1WriteLimiter, async (req, res) => {
   try {
     const admin = await authenticateAdmin(req);
     let identity=null;
@@ -1457,47 +1469,48 @@ app.post('/v1/events', async (req, res) => {
   }
 });
 
-app.patch('/v1/events/:id/status', async (req, res) => {
-  const admin = await authenticateAdmin(req);
-  if (!admin) return res.status(401).json({ error: 'Admin bearer token required.' });
-  const { status, visibility, note } = req.body || {};
-  if (!STATUSES.includes(status) || status === 'pending') return res.status(400).json({ error: 'Invalid status.' });
-
-  const ref = db.collection('events').doc(req.params.id);
-  const snap = await ref.get();
-  if (!snap.exists) return res.status(404).json({ error: 'Not found' });
-  const before = snap.data();
-
-  let hasConflict = before.hasConflict, conflictWith = before.conflictWith || [];
-  if (status === 'confirmed') {
-    const overlaps = await findOverlaps(before.venueId, before.startAt, before.endAt, req.params.id);
-    if(overlaps.some(o=>o.reason!=='Existing booking at this venue'))return res.status(409).json({error:'This booking conflicts with the venue availability policy.'});
-    hasConflict = overlaps.length > 0; conflictWith = overlaps.map(o => o.id);
+app.patch('/v1/events/:id/status', v1WriteLimiter, async (req, res) => {
+  try {
+    const admin = await authenticateAdmin(req);
+    if (!admin) return res.status(401).json({ error: 'Admin bearer token required.' });
+    const { status, visibility, note } = req.body || {};
+    const result = await applyRestEventStatusDecision({
+      eventId: req.params.id,
+      status,
+      visibility,
+      note,
+      admin,
+      statuses: STATUSES,
+      db,
+      FieldValue,
+      HttpsError,
+      findOverlaps,
+      sanitizeVisibility,
+      refreshConflictNeighborhood,
+      writeAudit
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof HttpsError) {
+      return res.status(mapRestHttpsErrorCode(err.code, { conflictOnPrecondition: true })).json({ error: err.message });
+    }
+    logger.error('PATCH /v1/events/:id/status failed', { error: err.message });
+    return res.status(500).json({ error: 'Internal error' });
   }
-  const patch = {
-    status, hasConflict, conflictWith,
-    decidedBy: admin.uid, decidedByEmail: admin.email, decidedAt: FieldValue.serverTimestamp(),
-    decisionNote: note || '', updatedAt: FieldValue.serverTimestamp()
-  };
-  const explicitVisibility = sanitizeVisibility(visibility);
-  if (explicitVisibility) patch.visibility = explicitVisibility;
-  await ref.update(patch);
-  await writeAudit({ entityType: 'event', entityId: req.params.id, action: `status_${status}`, userId: admin.uid, userEmail: admin.email, note });
-  res.json({ id: req.params.id, status, hasConflict });
 });
 
 // Note: this reports raw (unbuffered) booked windows for day-level display, not the
-// buffered conflict rule used by hasConflict/conflictWith above â€” see docs/API.md.
-app.get('/v1/availability', async (req,res)=>{
+// buffered conflict rule used by hasConflict/conflictWith above — see docs/API.md.
+app.get('/v1/availability', v1ReadLimiter, async (req,res)=>{
  try{const result=await readVenueAvailability(req.query.date,req.query.audience);const entry=result.venues.find(v=>v.venueId===req.query.venue);if(!entry)return res.status(404).json({error:'Venue not found'});res.json({venue:entry.venueId,date:result.date,audience:result.audience,restriction:entry.restriction,busy:entry.busy});}
  catch(error){res.status(error.code==='invalid-argument'?400:503).json({error:error.code==='invalid-argument'?error.message:'Availability could not be checked. Please retry.'});}
 });
 
 function mapHttpsErrorCode(code) {
-  return { 'invalid-argument': 400, 'failed-precondition': 400, 'not-found': 404, 'permission-denied': 403, unauthenticated: 401 }[code] || 500;
+  return mapRestHttpsErrorCode(code);
 }
 
-exports.api = onRequest({ cors: true, secrets: [...emailSecrets, BOOKING_OTP_HMAC_KEY] }, app);
+exports.api = onRequest({ secrets: [...emailSecrets, BOOKING_OTP_HMAC_KEY] }, app);
 
 // â”€â”€ Trigger: re-resolve Hijri-sourced bookings after an admin moon-sighting
 // adjustment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

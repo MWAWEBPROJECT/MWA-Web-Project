@@ -7,6 +7,11 @@ described in the brief's "API-first" requirement — it is deliberately small; s
 
 All request/response bodies are JSON. Dates are ISO 8601 UTC strings.
 
+## Transport Security (CORS & Rate Limiting)
+
+- **Browser CORS Allowlist:** Cross-origin browser access on `/v1/*` is restricted strictly to official MWA domains (`https://muhammadiwelfare.org.au`, `https://www.muhammadiwelfare.org.au`, `https://refreshed.muhammadiwelfare.org.au`, `https://eventscalendar.muhammadiwelfare.org.au`, `https://mwa-community-web.web.app`, `https://mwa-community-web.firebaseapp.com`, `https://project-7a4fb531-414f-4ade-88e.web.app`, `https://project-7a4fb531-414f-4ade-88e.firebaseapp.com`), plus `http://localhost:{5000,5173,5174}` and `http://127.0.0.1:{5000,5173,5174}` when running under the Firebase Emulator (`FUNCTIONS_EMULATOR=true`). Disallowed browser `Origin` headers receive no `Access-Control-Allow-Origin` header and receive HTTP `403` on `OPTIONS` preflights and `POST`/`PATCH` mutations; originless server-to-server callers are permitted.
+- **Route Rate Limiting:** Read routes (`GET /v1/events`, `GET /v1/availability`) enforce `60` requests/minute per client IP, and write/mutation routes (`POST /v1/events`, `PATCH /v1/events/:id/status`) enforce `15` requests/minute per client IP, returning HTTP `429` with standard `RateLimit` headers when exceeded.
+
 ## Authentication
 
 Public endpoints need no auth. Admin-only actions require a Firebase **ID token** (not
@@ -66,10 +71,10 @@ optional `visibility` (`"public"`/`"private"`).
 ## `PATCH /v1/events/:id/status`
 
 Admin only. Body: `{ "status": "confirmed" | "rejected" | "cancelled", "visibility"?: "public"|"private", "note"?: string }`.
-Confirming an event re-checks for conflicts. `visibility` only changes if explicitly
+Confirming an event re-checks venue and audience conflicts (returning `409` if the booking violates venue/audience availability policy, or flagging same-venue overlaps in `hasConflict`/`conflictWith`); rejecting or cancelling clears `hasConflict`/`conflictWith` on the booking. Recomputes the surrounding conflict neighborhood so adjacent bookings stay accurate. `visibility` only changes if explicitly
 given; otherwise the booking's existing visibility (set at submission, or by a prior
 admin edit) is preserved unchanged — see docs/DATA_MODEL.md's visibility decision. Writes
-an audit log entry and best-effort emails the requester.
+an audit log entry (no requester email is sent by this REST status endpoint; use the `decideBooking` callable for full admin decision notifications).
 
 ## `PATCH /v1/events/:id` (via the `updateBooking` callable from the app)
 
