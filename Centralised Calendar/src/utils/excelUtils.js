@@ -103,3 +103,73 @@ export function filterByDateRange(events, fromKey, toKey, dateKey) {
     return (!fromKey || k >= fromKey) && (!toKey || k <= toKey);
   });
 }
+
+/**
+ * Normalise an ExcelJS cell value to a raw primitive matching SheetJS `{ raw: true, defval: '' }`:
+ * Date -> Excel serial/day-fraction number, formula -> result, richText/hyperlink -> string, empty -> ''.
+ */
+export function excelCellToRawValue(value) {
+  if (value === undefined || value === null) return '';
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? (ms / 86400000) + 25569 : '';
+  }
+  if (typeof value === 'object') {
+    if ('result' in value) return excelCellToRawValue(value.result);
+    if (Array.isArray(value.richText)) return value.richText.map(part => (part && part.text) || '').join('');
+    if (typeof value.text === 'string') return value.text;
+    if ('error' in value) return '';
+    return '';
+  }
+  return value;
+}
+
+/** Convert an ExcelJS worksheet (row 1 headers) to plain row objects, skipping blank/validation-only rows. */
+export function worksheetToRowObjects(worksheet) {
+  if (!worksheet || worksheet.rowCount < 1) return [];
+  const headerRow = worksheet.getRow(1);
+  const colCount = Math.max(headerRow.cellCount || 0, worksheet.columnCount || 0);
+  const headers = [];
+  for (let col = 1; col <= colCount; col++) {
+    const raw = excelCellToRawValue(headerRow.getCell(col).value);
+    const label = String(raw ?? '').trim();
+    if (label) headers.push({ col, label });
+  }
+  if (!headers.length) return [];
+  const rows = [];
+  for (let r = 2; r <= worksheet.rowCount; r++) {
+    const row = worksheet.getRow(r);
+    const obj = {};
+    let hasValue = false;
+    for (const { col, label } of headers) {
+      const val = excelCellToRawValue(row.getCell(col).value);
+      obj[label] = val;
+      if (val !== '' && !(typeof val === 'string' && !val.trim())) hasValue = true;
+    }
+    if (hasValue) rows.push(obj);
+  }
+  return rows;
+}
+
+/** Parse an uploaded .xlsx ArrayBuffer/Buffer into `{ sheetNames, rows }` using ExcelJS. */
+export async function parseBookingsWorkbookBuffer(buffer) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const ws = wb.worksheets[0];
+  return {
+    sheetNames: wb.worksheets.map(sheet => sheet.name),
+    rows: ws ? worksheetToRowObjects(ws) : []
+  };
+}
+
+/** Build a Bookings export .xlsx buffer using ExcelJS. */
+export async function buildBookingsExportBuffer(events, fmt) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Bookings', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.addRow(EXPORT_HEADERS);
+  ws.getRow(1).font = { bold: true };
+  for (const row of bookingsToRows(events, fmt)) ws.addRow(row);
+  return wb.xlsx.writeBuffer();
+}

@@ -3,6 +3,40 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## Dependency security, phantom `esbuild`, `engines.node` & `xlsx` → `exceljs` migration (Issue #33) — 9 December 2026 (04:55 AEDT)
+
+User-approved after a `/grill-me` session on branch `chore/deps-audit-esbuild-exceljs` (from `main` `eb8af55`). Decisions: fold open Dependabot PRs `#38` & `#39` + non-breaking `npm audit fix` + targeted server High-CVE bumps (`sharp@^0.35.6`, `nodemailer@^10.6.4`) and semver-compatible `@grpc/grpc-js@^1.14.7` override into one clean `#33` PR; defer heavy major framework upgrades (`react 19`, `vite 8`, `express 5`, `firebase 13`, `firebase-admin 14`, `firebase-functions 7`) to a dedicated follow-up issue under Epic `#36`; declare `esbuild` explicitly in `Website/package.json`; align `engines.node` to `>=22` in both frontends while keeping exact `"22"` in both `functions/package.json` files for Cloud Functions 2nd Gen; migrate all 3 remaining `cdn.sheetjs.com` `xlsx` call sites to `exceljs`; open PR closing `#33` with zero live Firebase Hosting or Cloud Functions deployments yet.
+
+**Affected files:**
+- **`xlsx` (`cdn.sheetjs.com`) → `exceljs` migration:**
+  - `Website/package.json`, `Website/package-lock.json`, `Centralised Calendar/package.json`, `Centralised Calendar/package-lock.json`: Removed `"xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"` (zero `cdn.sheetjs.com` references remain across repo/lockfiles; ~`500 kB` `xlsx` chunk eliminated from both frontend builds).
+  - `Centralised Calendar/src/utils/excelUtils.js`: Added pure `excelCellToRawValue()`, `worksheetToRowObjects()`, `parseBookingsWorkbookBuffer()`, and `buildBookingsExportBuffer()` using `exceljs`, preserving SheetJS raw-mode parity for `bookingImport.js` (converting Excel `Date` cells to Excel serial numbers, unwrapping formulas/richText/hyperlinks, and skipping formatting/validation-only rows).
+  - `Centralised Calendar/src/pages/BookingsPage.jsx`: Migrated `exportXlsx()` and `onFile()` from `xlsx` to `buildBookingsExportBuffer()` / `parseBookingsWorkbookBuffer()`.
+  - `Centralised Calendar/src/services/templateService.js`: Updated header comment to reflect ExcelJS parsing.
+  - `Centralised Calendar/src/utils/islamicEventsExport.test.js`: Migrated workbook verification from `xlsx` to `parseBookingsWorkbookBuffer()` and added regression test verifying ExcelJS export/import round-trip, Gregorian Excel-date parsing, Hijri Excel-date rejection (`/not an Excel date/`), formulas, richText, and hyperlinks.
+  - `Website/website/niaz-client.js`: Migrated `readImport()` from `xlsx` to `exceljs` with `excelCellText()` normalization preserving `{ headers, rows }` and 500-row validation.
+- **Phantom `esbuild` declaration, `engines.node` alignment & dependency/audit remediation:**
+  - `Website/package.json` & `Website/package-lock.json`: Added `"esbuild": "^0.21.5"` in `devDependencies`, `"engines": { "node": ">=22" }`, and `"overrides": { "@grpc/grpc-js": "^1.14.7" }`; ran `npm audit fix` (resolved Critical `websocket-driver`, High `dompurify`, High `@grpc/grpc-js`).
+  - `Centralised Calendar/package.json` & `Centralised Calendar/package-lock.json`: Added `"engines": { "node": ">=22" }` and `"overrides": { "@grpc/grpc-js": "^1.14.7" }`; ran `npm audit fix` (resolved Critical `websocket-driver`, High `dompurify`, High `@grpc/grpc-js`).
+  - `Website/functions/package.json` & `Website/functions/package-lock.json`: Folded Dependabot PR `#39` (`@aws-sdk/client-s3@^3.1185.0`, `stripe@23.2.0`), bumped `sharp@^0.35.6`, kept `"engines": { "node": "22" }`, and ran `npm audit fix` (resolved Critical `websocket-driver`, High `node-forge` & `sharp`, Moderate `fast-xml-parser`).
+  - `Centralised Calendar/functions/package.json` & `Centralised Calendar/functions/package-lock.json`: Folded Dependabot PR `#38` (`firebase@^13.4.0`, `smtp-server@^3.21.9`), bumped `nodemailer@^10.6.4`, added `"@grpc/grpc-js": "^1.14.7"` alongside `"body-parser": "1.20.9"` in `overrides`, kept `"engines": { "node": "22" }`, and ran `npm audit fix` (resolved Critical `websocket-driver`, High `node-forge`, `nodemailer`, `@grpc/grpc-js`, Moderate `fast-xml-parser` & `qs`).
+
+**Verification:**
+- `npm --prefix Website test`: **84 tests, 82 passed, 0 failed** (2 emulator-only skipped), including `niaz-exports.test.mjs` and Admin Team owner/read-only render checks.
+- `npm --prefix "Centralised Calendar" test`: **87 tests, 87 passed, 0 failed**, including `islamicEventsExport.test.js` (new ExcelJS round-trip + Gregorian/Hijri date parity test), `templateService.test.js`, and Admin Team render check.
+- `npm --prefix Website/functions test`: **247 tests, 217 passed, 0 failed** (30 emulator-only skipped), including `gallery-storage.test.js` and `registration-poster.test.js` on `sharp@^0.35.6`.
+- `npm --prefix "Centralised Calendar/functions" test`: **220 tests, 186 passed, 0 failed** (34 emulator-only skipped), including `mailer` TLS tests on `nodemailer@^10.6.4`.
+- `npm run lint`: passed across root `setup-env.mjs` and all 4 packages (`0` errors).
+- `npm --prefix Website run build`: passed (Website `index-*.js` `65.16 kB` / `22.99 kB` gzip; embedded Calendar `index-*.js` `223.02 kB` / `68.09 kB` gzip; zero `xlsx` chunk in either bundle).
+- `npm audit --audit-level=high`:
+  - `Website/functions`: **0 Critical, 0 High** (exit `0`; 9 moderate transitive `uuid <11.1.1` under `firebase-admin@12`, deferred to major-upgrades follow-up).
+  - `Centralised Calendar/functions`: **0 Critical, 0 High** (exit `0`; 9 moderate transitive `uuid <11.1.1` under `firebase-admin@12`, deferred to major-upgrades follow-up).
+  - `Website` & `Centralised Calendar`: **0 Critical**; 2 remaining non-exploitable upstream transitive High advisories documented: `firebase@10` → Node-only `undici <=6.29.0` (not bundled in browser; resolved when upgrading `firebase` 10→13 in the major-upgrades follow-up) and `exceljs@4.4.0` → Node-only `unzipper <=0.12.3` (Zip Slip on filesystem extract, not used by in-memory `wb.xlsx.load(buffer)`; no upstream `exceljs` >4.4.0 release exists).
+- `git grep -n "cdn.sheetjs.com"` across `Website`, `Centralised Calendar`, `scripts`: **0 matches**.
+- `git diff --check`: clean (`0` errors).
+- **Not deployed:** Zero live Firebase Hosting or Cloud Functions deployments were executed.
+- **Git & PR status:** Branch `chore/deps-audit-esbuild-exceljs` ready to push and open PR closing `#33` (plus follow-up issue for deferred major framework upgrades).
+
 ## CodeQL Website HTML/DOM sanitization & regex remediation (Issue #32) — 9 December 2026 (00:02 AEDT)
 
 User-approved after a `/grill-me` session on branch `security/codeql-sanitization-and-regex-fixes` (from `main` `7032d5b`). Decisions: zero-dependency iterative HTML-to-plain-text sanitizer in `enquiries-core.js` stripping `<script>`/`<style>`/comments/tags until fixed point plus stray `<`/`>` removal and non-tag entity decoding only; strict raster MIME (`image/png`, `image/jpeg`, `image/webp`) + base64 allowlist in `RegistrationPoster.jsx` and normalized `safePhotoUrl()` helper in `cms-media.js` used at both `index.html` CMS preview sinks; tightened regex assertions and regression tests across all 6 alerts (`#5`–`#10`); push and open PR closing `#32` with zero live Firebase Hosting or Cloud Functions deployments yet.
@@ -26,8 +60,12 @@ User-approved after a `/grill-me` session on branch `security/codeql-sanitizatio
 - `npm --prefix Website run lint`, `npm --prefix "Centralised Calendar/functions" run lint`, and `node --check` on all modified JS files: passed (`0` errors).
 - `npm --prefix Website run build` (Website + embedded Calendar): passed (`index-*.js` `65.16 kB` / `22.99 kB` gzip).
 - `git diff --check`: clean (`0` errors).
-- **Not deployed:** Zero live Firebase Hosting, Cloud Functions, Firestore rules, or Auth deployments executed.
-- **Git & PR status:** Pushing `security/codeql-sanitization-and-regex-fixes` and opening PR closing `#32` (for CI + CodeQL verification of alerts `#5`–`#10`). Next: verify CI & CodeQL green on the PR, then merge on user approval and proceed to next `P1` (`#4`, `#33`, or `#21`).
+- **Live Firebase Deployment Verified (9 December 2026, 04:11 AEDT, user-approved after `/grill-me`):**
+  - Pre-deploy check `node scripts/setup-env.mjs --env=prod --check-only --skip-install` passed with all 9 production keys set.
+  - Deployed `hosting:website` (`mwa-community-web`, 106 files) and `hosting:calendar` (`project-7a4fb531-414f-4ade-88e`, 3 files) from `main` (`eb8af55`), shipping Epic `#11` (`#1` + `#2`) and Issue `#32` frontend fixes.
+  - Deployed only the 2 Website Cloud Functions importing `enquiries-core.js`: `mwa-website:websiteCmsApi(australia-southeast1)` and `mwa-website:enquiriesMailWorker(australia-southeast1)` (Node.js 22 2nd Gen, `516.83 KB` package; zero other Cloud Functions, Calendar functions, Firestore rules, Auth, or preview targets touched).
+  - Read-only live HTTP checks against `https://refreshed.muhammadiwelfare.org.au` confirmed `/`, `/calendar/`, `/calendar-app/`, `/niaz`, `/admin`, `/gallery/`, `/images/mwa-logo.png`, and `/api/youtube-feed` all return HTTP **`200`**; live `index.html` (`sha256: ce0bdbfc693b`) and `/assets/index-UIGMVV9e.js` (`65,211` bytes) are byte-identical to local `Website/dist/`.
+- **Git & PR status:** All 5 GitHub Actions checks passed green on PR `#45` (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `48066097435`, `CodeQL (JavaScript)` run `48066097568`, and `CodeQL`). PR `#45` squash-merged into `main` as `eb8af55` (closing `#32`), remote/local `security/codeql-sanitization-and-regex-fixes` deleted, and `main` push `CodeQL Security Scan` (`48112794493`) passed green — confirmed via GitHub Code Scanning API that all 6 alerts (`#5`–`#10`) transitioned to **`fixed`** (`0` open CodeQL alerts remaining across the entire repository), and `main` push `CI` run `48112794389` passed all 3 jobs green. Local checkout is on `main` (`eb8af55`) with only this post-merge handover verification note updated locally (to be included in the next authorized PR commit). Next: proceed to the next active `P1` (`#33`, `#4`, or `#21`) on user go-ahead via `/grill-me`.
 
 ## Sanctuary UI/UX, typography & Audio issues parked On Hold per owner direction; active security/quality queue unblocked — 8 December 2026 (23:35 AEDT)
 

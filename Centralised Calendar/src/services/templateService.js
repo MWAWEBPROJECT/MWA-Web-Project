@@ -1,6 +1,6 @@
-﻿// Builds the admin import template with in-cell dropdowns (data validation). ExcelJS is used only
-// to WRITE this template (never to parse untrusted files); uploaded workbooks are still parsed by SheetJS
-// and fully re-validated server-side, so the dropdowns are a convenience, not a control.
+﻿// Builds the admin import template with in-cell dropdowns (data validation). Uploaded workbooks are
+// parsed with ExcelJS in the admin browser and fully re-validated server-side, so the dropdowns are
+// a convenience, not a control.
 import { EXPORT_HEADERS, IMPORT_INSTRUCTIONS, templateRows, TEMPLATE_COLUMN_COUNT, PRAYER_NAMES } from '../utils/excelUtils.js';
 
 export const TEMPLATE_LAST_ROW = 501; // header + 500 rows (matches the import cap)
