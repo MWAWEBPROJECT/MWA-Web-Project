@@ -8,9 +8,9 @@ import {createPortal} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {onAuthStateChanged} from 'firebase/auth';
 import {doc,onSnapshot} from 'firebase/firestore';
-import {auth,db} from '@calendar/firebase/firebase.js';
+import {auth,db,firebaseConfigured} from '@calendar/firebase/firebase.js';
 import {AuthProvider,useAuth} from '@calendar/contexts/AuthContext.jsx';
-import AdminLogin from './AdminEntry.jsx';
+const AdminLogin=lazy(()=>import('./AdminEntry.jsx'));
 const EnquiriesPage=lazy(()=>import('./EnquiriesPage.jsx'));
 const Registrations=lazy(()=>import('./Registrations.jsx'));
 const NiazEOI=lazy(()=>import('./NiazEOI.jsx'));
@@ -52,9 +52,31 @@ let siteSettings=defaults;applyAppearance(siteSettings);
 let resolveAuth;const authReady=new Promise(resolve=>{resolveAuth=resolve});let initial=true;
 let resolveAdminReady;const adminReady=new Promise(resolve=>{resolveAdminReady=resolve});
 window.mwaAdminSession={loading:true,isAdmin:false,signedIn:false};
-onAuthStateChanged(auth,()=>{if(initial){initial=false;resolveAuth()}});
-window.mwaContentFetch=async(input,options={})=>{await authReady;await adminReady;const headers=new Headers(options.headers||{});if(auth.currentUser)headers.set('Authorization','Bearer '+await auth.currentUser.getIdToken());return fetch(input,{...options,headers})};
-onSnapshot(doc(db,'calendarSettings','websiteAppearance'),snapshot=>{if(snapshot.exists()){siteSettings=normaliseSettings(snapshot.data());applyAppearance(siteSettings);window.dispatchEvent(new Event('mwa-site-settings-updated'))}},()=>{});
+if(firebaseConfigured){
+ onAuthStateChanged(auth,()=>{if(initial){initial=false;resolveAuth();}});
+}else{
+ initial=false;resolveAuth();resolveAdminReady();
+}
+window.MWA_BRIDGE_RESOLVE?.();
+window.mwaContentFetch=async(input,options={})=>{
+ const method=(options.method||'GET').toUpperCase();
+ await authReady;
+ if(method!=='GET'||(firebaseConfigured&&auth.currentUser))await adminReady;
+ const headers=new Headers(options.headers||{});
+ if(firebaseConfigured&&auth.currentUser)headers.set('Authorization','Bearer '+await auth.currentUser.getIdToken());
+ return fetch(input,{...options,headers});
+};
+let initialAppearanceSnapshot=true;
+if(firebaseConfigured&&db){
+ onSnapshot(doc(db,'calendarSettings','websiteAppearance'),snapshot=>{
+  if(snapshot.exists()){
+   siteSettings=normaliseSettings(snapshot.data());
+   applyAppearance(siteSettings);
+   if(initialAppearanceSnapshot){initialAppearanceSnapshot=false;}
+   else{window.dispatchEvent(new Event('mwa-site-settings-updated'));}
+  }
+ },()=>{});
+}
 const refreshAppearance=()=>applyAppearance(siteSettings);
 window.addEventListener('storage',refreshAppearance);window.addEventListener('mwa-appearance-preferences',refreshAppearance);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',refreshAppearance);
 

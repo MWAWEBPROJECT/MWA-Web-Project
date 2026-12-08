@@ -3,22 +3,130 @@
 
 # MWA Web Project — Codex / Copilot handover
 
-## Automated secret-safe `npm run setup-env` (`local`/`test`/`prod`) bootstrap & App Check pre-deploy guard (Issue #41) — 8 December 2026
+## Epic #11 Foundation: Env-resilient Firebase guards, 90% entry JS reduction & single-command dev (Issues #1, #2) — 8 December 2026 (21:15 AEDT)
 
-Logged and implemented **Issue `#41`** (linked under Epic `#36`, closing the November handover gap on reproducible main-checkout Firebase + App Check build configuration) on branch `chore/automated-setup-env-bootstrap` off `main` (`ff2bf0f`):
+User-approved after a `/grill-me` session on branch `perf/foundation-and-dev-ergonomics` (from `main` `5a594cb`). Decisions: keep Epic `#11` strictly isolated to `#1` and `#2` (no SPA router, audio player, CSS link restructuring, or palette changes — `appearance-defaults.json` retains `customPrimary: "#176446"`); fix `phoneBookingAuth.test.js` default mock `firebaseConfig.apiKey` and add a dedicated unconfigured-Firebase guard test; preserve `main`'s `testDonors` display in `NiazPublicSponsors.jsx`; push and open a PR closing `#1`, `#2`, and `#11` with no live Hosting or preview deployment yet.
+
+**Affected files:**
+- **Issue `#1` (Firebase guards & listener/polling reduction):**
+  - `Centralised Calendar/src/firebase/firebase.js`: Guard `initializeApp()`, `initializeAppCheck()`, `getAuth()`, `getFirestore()`, `getFunctions()`, and `setPersistence()` with `firebaseConfigured` so unconfigured builds never throw `auth/invalid-api-key`.
+  - `Centralised Calendar/src/services/phoneBookingAuth.js` & `phoneBookingAuth.test.js`: Lazily initialize the secondary phone verification app on first SMS send with an `apiKey` length guard (`Mobile SMS verification requires live Firebase configuration.`); updated `phoneBookingAuth.test.js` mock `firebaseConfig` and added an unconfigured-key guard test.
+  - `Centralised Calendar/src/services/calendarSettingsService.js` & `eventsService.js`: Short-circuit unconfigured calls (`DEFAULT_HIJRI_SETTINGS`, empty `[]` from `fetchPublicEvents`).
+  - `Centralised Calendar/src/contexts/AuthContext.jsx`: Gate `calendarSettings/auth` `onSnapshot` watcher to signed-in sessions or `/admin` / `?admin` routes.
+  - `Centralised Calendar/src/components/NiazPublicSponsors.jsx`: Added 60s in-memory cache for compact public sponsor rows, removed compact 30s polling/focus listeners, and preserved `main`'s `testDonors` rendering.
+  - `Website/website/Registrations.jsx`: Reduced expiry clock tick from `1000ms` to `60000ms` (keeping `location.assign` intact).
+  - `Website/website/mwa-assistant-mount.jsx`: Lazy-load React, Firebase Functions/Auth, and `MwaAssistant` on idle only when `VITE_MWA_AI_ENABLED === 'true'` and `firebaseConfigured && functions`.
+  - `Website/website/firebase-bridge.jsx`: Guard Auth/Firestore hooks with `firebaseConfigured`, lazy-load `AdminEntry.jsx`, resolve `MWA_BRIDGE_RESOLVE` immediately, suppress redundant `mwa-site-settings-updated` on initial appearance snapshot, and avoid blocking anonymous public `GET` requests in `window.mwaContentFetch` on `adminReady`.
+- **Issue `#2` (Chunk splitting, logo extraction, inline entry SVGs & `vite dev` `/calendar-app/`):**
+  - `Website/website/public/images/mwa-logo.png` (135,406 bytes) & `Website/shared/appearance-defaults.json`: Extracted the 180.6 KB base64 PNG from `appearance-defaults.json` into `/images/mwa-logo.png` (keeping `customPrimary: "#176446"` and inline `index.html` defaults intact for `embedded-images.test.mjs`).
+  - `Website/vite.config.js`: Added Rollup `manualChunks` (`react-vendor`, `firebase-app`, `firebase-auth`, `firebase-firestore`, `firebase-functions`), `optimizeDeps.include`, `devFastEmbeddedLogo()` (`apply: 'serve'`), and `devServeBuiltCalendarApp()` (`apply: 'serve'`, serving `Website/dist/calendar-app/` at `/calendar-app/*` with path-traversal boundary check).
+  - `Centralised Calendar/src/components/AdminBackButton.jsx` & `SharedDateCalendar.jsx`: Replaced `lucide-react` barrel imports on critical entry paths with inline SVGs.
+
+**Verification:**
+- `npm --prefix Website test`: **83 tests, 81 passed, 0 failed** (2 emulator-only skipped), including `embedded-images.test.mjs` and Admin Team owner/read-only render checks.
+- `npm --prefix "Centralised Calendar" test`: **86 tests, 86 passed, 0 failed**, including all 6 `phoneBookingAuth.test.js` tests and Admin Team owner/read-only render check.
+- `npm --prefix Website run lint` and `npm --prefix "Centralised Calendar" run lint`: passed (`0` errors).
+- `npm --prefix Website run build` (Website + embedded Calendar): passed.
+  - Website entry JS (`Website/dist/assets/index-*.js`): **`64.88 kB`** (`22.91 kB` gzip) — `<100 kB` target met (~92.5% reduction from `860.75 kB`).
+  - Website `community-calendar` chunk: **`13.40 kB`** (`5.16 kB` gzip) — `<40 kB` target met.
+  - Note: Embedded Calendar standalone entry (`Website/dist/calendar-app/assets/index-*.js`) is `221.65 kB` (`67.75 kB` gzip) because `Centralised Calendar/vite.config.js` is unchanged in this PR (static `manualChunks` object).
+- `vite dev` local probe (`127.0.0.1:5174`): `GET /` returned `200` with `/images/mwa-logo.png` and zero inline base64 official logo; `GET /images/mwa-logo.png` returned `200` (`135,406` bytes); `GET /calendar/` and `GET /calendar-app/` returned `200` (`text/html; charset=utf-8` with `#root`); entry modules (`firebase-bridge.jsx`, `AdminBackButton.jsx`, `SharedDateCalendar.jsx`) contained `0` `lucide-react` imports.
+- `git diff --check`: clean (`0` errors).
+- **Not deployed:** Zero live Firebase Hosting, Cloud Functions, Firestore rules, Auth, or Cloudflare preview deployments were executed.
+- **Git & PR status:** Committed on `perf/foundation-and-dev-ergonomics` (carrying the prior local handover updates), pushed to `origin`, and opened PR to `main` (`Closes #1`, `Closes #2`, `Closes #11`). Next: wait for GitHub Actions CI + CodeQL checks on the PR before merging, then proceed to Epic `#12` on user go-ahead.
+
+## Sanctuary preview mobile/tablet pinned header tools & App Check console fix (Issue #43) — 8 December 2026 (20:10 AEDT)
+
+User-approved after a `/grill-me` session (decisions: Sanctuary preview worktree only; Responsive Hybrid layout below `1200px` — same row next to hamburger on tablets `768–1199px`, slim second utility strip on phones `<768px`; keep **Support · Niaz**, **Appearance** with short `"Appearance"` label, and **Audio** pinned outside the drawer while keeping **Member Login**, **Admin Login**, **Home**, and nav links inside the drawer; omit `VITE_FIREBASE_APPCHECK_SITE_KEY` in the local preview worktree `.env.local` files only to stop `appCheck/recaptcha-error` `400` console spam without allowlisting `workers.dev` on the production reCAPTCHA Enterprise key).
+
+**GitHub & Local Branch (never pushed):**
+- Logged GitHub Issue **`#43`** (*Keep Support · Niaz, Appearance, and Audio visible outside the mobile/tablet header menu*, linked to Epic `#13` / Task `#6`; no preview URL or account details included).
+- Created local branch `fix/mobile-header-pinned-tools` in `D:\Projects\mwa-preview-build` from `local/preview-sanctuary` (with `pushRemote` set to `local-only-disabled`), committed as `ed8769d` and follow-up CSS fix `1c13dcc` (overrode `website-polish.css`'s `flex-basis: 34px` on `.appearance-trigger` with `flex: 0 0 auto` and cleared legacy `.giving-link span` `border-right` / `padding-right` on the `▾` caret). `main` (`5a594cb`), live Firebase Hosting, and `d:\Projects\MWA-Web-Project` `.env.local` files were not modified.
+
+**Affected files (`D:\Projects\mwa-preview-build`):**
+- `Website/website/mobile-menu.js`: Moves only `.header-navigation .nav` into `#mwa-mobile-menu` below `1200px`, pins `.header-bento-tools` (**Audio**, **Appearance**, **Support · Niaz**) into `.header-in` immediately before `#menu` (restoring it on `>=1200px`), sets short `"Appearance"` visible label with full accessible `aria-label`/`title`, and closes `#mwa-support-menu` when opening the drawer.
+- `Website/website/mobile-menu.css`: Added Responsive Hybrid styles — single-row tablet header (`768–1199px`) with `.header-bento-tools` next to `#menu`, slim single-row utility strip below the brand bar on phones (`<=767px`, plus compact `<=359px` fit), restored the `▾` caret on `<=600px`, and anchored `.mwa-support-options` cleanly inside the viewport.
+- `Website/website/sanctuary-craft.css`: Removed obsolete stacked mobile grid overrides for `.header-bento-tools` under `@media (max-width: 1199px)`.
+- `D:\Projects\mwa-preview-build\Website\.env.local` & `D:\Projects\mwa-preview-build\Centralised Calendar\.env.local` (git-ignored): Cleared `VITE_FIREBASE_APPCHECK_SITE_KEY=` for the local preview build only.
+
+**Verification & Preview Deploy:**
+- `npm --prefix D:\Projects\mwa-preview-build\Website test` passed: **88 tests, 86 passed, 0 failed** (2 skipped), including Admin Team owner/read-only render checks.
+- `npm --prefix D:\Projects\mwa-preview-build\Website run build` (Website + embedded Calendar) passed.
+- Deployed to Cloudflare preview via `npx wrangler deploy --assets D:\Projects\mwa-preview-build\Website\dist` (Wrangler version `541eaa3e-c4da-4d52-82dd-a6a2bc7687ae`, then `dbb2c73a-1061-4c61-b9df-a6467ddab8ca` with `1c13dcc` CSS fix `/assets/index-x4llcT1c.css`).
+- Live HTTP bundle checks confirmed `GET /` returns `200` with `X-Robots-Tag: noindex, nofollow`, serves `/assets/index-8_LH0VGq.css` (contains `max-width:767px` and `.header-in>.header-bento-tools`) and `/assets/index-HEPIJaxB.js` (contains `mobile header tools return point`), and bundles **no** reCAPTCHA Enterprise site key (`6L...`).
+- **Not verified in automated browser:** Chrome remote debugging (`DevToolsActivePort`) was unavailable, so interactive/visual checks across `1440px`, `1024px`, `768px`, `390px`, and `360px` viewports remain for user visual review on the preview.
+- **Next step:** Visually inspect the preview on tablet/phone and confirm console is clean; carry commit `ed8769d` into the Sanctuary Epic `#13` / Task `#6` PR when rolling out `#1`–`#9`.
+
+## Live Hosting synced to `main` `5a594cb`; preview redeployed with Sanctuary UI merged with `main` — 8 December 2026 (17:00 AEDT)
+
+User-approved after a grilling session (decisions: website-files-only live deploy; local-only merge worktree for the preview; no production Auth or App Check changes; booking submission stays disabled on the preview).
+
+**Live (Firebase Hosting):**
+- `npm --prefix Website test` passed: 83 tests, 81 passed, 0 failed (2 skipped).
+- `npm --prefix Website run deploy` ran from clean `main` `5a594cb` (identical to `origin/main`; the only working-tree change was this handover). It ran the `setup-env --env=prod` guard, built, and released `hosting:website` (`mwa-community-web`, 98 files) and `hosting:calendar` (3 files) to `project-7a4fb531-414f-4ade-88e`.
+- Verified **98/98** live files at refreshed.muhammadiwelfare.org.au are byte-identical to local `Website/dist`. `/`, `/calendar/`, `/calendar-app/`, `/niaz`, `/admin` and `/gallery/` returned `200`.
+- No Functions, rules, Auth or IAM changes; the backend fixes (e.g. PR `#40`) were already live.
+
+**Preview (local-only, never pushed):**
+- Created git worktree `D:\Projects\mwa-preview-build` on the local branch `local/preview-sanctuary`, started from `wip/sanctuary-snapshot-2026-12-08`. It has no upstream, and `branch.local/preview-sanctuary.pushRemote` is set to a non-existent remote so a push fails.
+- Merged `main` `5a594cb` as local merge commit `2a338f3` and resolved 3 conflicts:
+  - `NiazPublicSponsors.jsx`: the snapshot's 60s compact cache and no compact polling, plus `main`'s `testDonors` display.
+  - `website-polish.css`: the snapshot's `auto-fit` donation cards and `.niaz-event-option`, plus `main`'s `.donation-name-consent` rules.
+  - Handover: `main`'s version.
+- Merged-tree tests:
+  - Website: 88 tests, 85 passed, 1 failed. The failure was a missing `Website/functions` dependency; it passes after `npm ci` there.
+  - Calendar: 82 tests, 77 passed, 5 failed. `islamicEventsExport.test.js` passes after the `functions` `npm ci`.
+  - **4 `phoneBookingAuth.test.js` failures remain.** They are pre-existing snapshot code: the issue `#1` guard throws "Mobile SMS verification requires live Firebase configuration." under Node tests. The merge didn't touch that file. Fix this when implementing `#1`.
+- Built the worktree's `Website/dist` (real config copied into its ignored `.env.local` files) and deployed it with `npx wrangler deploy --assets D:\Projects\mwa-preview-build\Website\dist` from `Website/cloudflare-preview`. Wrangler reported version `72dba024-e6f9-48c1-9f9f-8633f648fae1`.
+- Verified on the preview:
+  - All 109 preview files are byte-identical to the worktree build (both `index.html` files compared via `/` and `/calendar-app/`, because `/index.html` redirects with `307` to `/`).
+  - `/`, `/services/resident-aalim`, `/calendar/`, `/calendar-app/`, `/calendar-app/?view=islamic-events`, `/gallery/`, `/images/mwa-logo.png`, `/api/youtube-feed` and `/api/audio-schedule` return `200` with `noindex, nofollow`.
+  - `PUT /api/audio-schedule` returns `405` and `/booking-response` returns `404`.
+  - The live API has no audio-schedule route, so `/api/audio-schedule` returns the general CMS document; the audio player rejects it and falls back to `DEFAULT_AUDIO_SCHEDULE_CONFIG`.
+- Earlier tests from the preview origin confirmed the public calendar's `getPublicEvents` callable (`200` with events, no App Check required) and public Firestore reads of `keyIslamicEvents` and `calendarSettings` (`200`). So Events & Bookings viewing and Islamic Events work on the preview.
+- On the preview, booking submission (App Check-required callables) and admin sign-in remain disabled on purpose. The workers.dev domain was **not** added to Firebase Auth or the reCAPTCHA Enterprise key.
+
+To refresh the preview later: in `D:\Projects\mwa-preview-build`, run `git merge main`, then `npm --prefix Website run build`, then from `Website/cloudflare-preview` run `npx wrangler deploy --assets D:\Projects\mwa-preview-build\Website\dist`. To discard it: `git worktree remove ..\mwa-preview-build --force`, `git branch -D local/preview-sanctuary`, delete `Website/cloudflare-preview/` and remove its `.git/info/exclude` line. Nothing was committed on `main` or pushed; this handover edit is local, for the next authorised commit.
+
+## Cloudflare preview worker kept local-only; Issue #10 / Epic #15 closed as not planned — 8 December 2026
+
+The user said the read-only Cloudflare Workers preview is only for their own local review until the UI work and the pending issues are finished. After that it will be thrown away. It must **never** be committed or pushed. Decisions and actions:
+
+1. **Never pushed (checked):** `git ls-remote --heads --tags origin` shows 7 branches (`main` at `5a594cb`, two Dependabot branches, `feature/competition-management-*`, `feature/niaz-inline-sponsor`, `saj0786-booking-security-remediation`) and **no tags**. `git log --remotes=origin -- Website/cloudflare-preview` is empty. The worker exists only in local commit `2f508d0`, which only the local branch `wip/sanctuary-snapshot-2026-12-08` and the local tag `backup/pre-pr-split-2026-12-08` contain. Do **not** push that branch or tag.
+2. **Restored locally, not tracked:** `Website/cloudflare-preview/` (`.gitignore`, `package.json`, `package-lock.json`, `wrangler.jsonc`, `src/index.js`) was restored from the local backup tag, byte-identical (`git hash-object` matched all 5 blobs). The local-only `.git/info/exclude` file now lists `/Website/cloudflare-preview/`, so `git add -A` cannot stage it. The repository `.gitignore` is unchanged. `git check-ignore -v` resolves to `.git/info/exclude:9`, and `git status` doesn't show the folder.
+3. **Local verification (`wrangler` `4.171.0` via `npm ci`; `npm --prefix Website run build` from `main`; `wrangler dev` on `127.0.0.1:8799`; no Cloudflare deploy):**
+   - `/`, `/services/resident-aalim`, `/calendar/`, `/calendar-app/`, `/calendar-app/admin` and `/images/front-mwa.jpg` each returned `200` with `X-Robots-Tag: noindex, nofollow`.
+   - `GET /api/youtube-feed` and `GET /api/gallery` proxied the live API and returned `200 application/json`, with no `set-cookie`.
+   - `PUT`, `PATCH`, `DELETE` and `POST` to `/api/*` returned the worker's read-only `405`. `/booking-response` returned `404`.
+   - Notes: the live `/api/site-images` returns `405` to `GET` (it isn't a public read route). The live API answers `HEAD` with `405`/`404`, and the worker passes that through. `/images/mwa-logo.png` and `/api/audio-schedule` only arrive with `#2`/`#8`, so `front-mwa.jpg` and `youtube-feed`/`gallery` were used as stand-ins.
+4. **GitHub:** Issue `#10` and Epic `#15` were closed as **not planned**, with comments explaining the preview is local-only. Neither comment includes a URL or account details.
+5. **Not done:** no commit, no push, and no Firebase Hosting, Functions, Auth or DNS change. The workers.dev preview was later redeployed on request; see below.
+
+**Preview redeployed from `main` (user-approved, 16:17 AEDT):** `npx wrangler deploy` (OAuth account of the project owner) published the fresh `npm --prefix Website run build` of `main` `5a594cb` to the `mwa-website-preview` workers.dev Worker. Wrangler uploaded 70 changed assets and reported version `7eb31b3a-6a99-4b20-94dc-db13a941dd19`. Live checks:
+- The preview homepage's JS/CSS bundles match local `dist` (0 differences).
+- With a browser `Accept: text/html` header, `/`, `/services/resident-aalim`, `/calendar/`, `/calendar-app/`, `/calendar-app/admin`, `/gallery/` and `/images/front-mwa.jpg` returned `200` with `noindex, nofollow`. Without `text/html`, unknown paths return `404` by design.
+- `GET /api/youtube-feed` returned `200`. `PUT /api/gallery` returned `405` (read-only) and `/booking-response` returned `404`.
+
+The snapshot Sanctuary UI that was previously on the preview has been replaced until `#1`–`#9` land. Firebase sign-in and App Check aren't set up for the workers.dev domain, so admin login won't work there. Live Hosting (refreshed.muhammadiwelfare.org.au) still serves different main bundles from this `main` build: PRs `#20`/`#42` changed `Website/` without a Hosting release, and Hosting was not deployed in this task. Backend fixes are shared because the preview proxies the live `websiteCmsApi`.
+
+Discarding it later: delete `Website/cloudflare-preview/` and remove the `/Website/cloudflare-preview/` line (and its comment) from `.git/info/exclude`. Local checkout: `main` (`5a594cb`). This note and the earlier `#42` note exist only as local handover edits, to be included in the next authorised commit. Next: Sanctuary rollout Epics `#11`–`#14` (`#1`–`#9`), awaiting the user's go-ahead.
+
+## Automated secret-safe `npm run setup-env` (`local`/`test`/`prod`) bootstrap & App Check pre-deploy guard (Issue #41 / PR #42) — 8 December 2026
+
+Logged, implemented, and merged **Issue `#41`** via PR `#42` (`chore/automated-setup-env-bootstrap` → `main` as squash commit `5a594cb`, linked under Epic `#36` and closing the November handover gap on reproducible main-checkout Firebase + App Check build configuration):
 
 1. **Workspace Bootstrap & Git Whitelisting (`.gitignore`, `.nvmrc`, `package.json`, `Website/package.json`, `Centralised Calendar/package.json`):**
    - Whitelisted `!/.nvmrc`, `!/package.json`, `!/scripts/`, and `!/scripts/**` in `.gitignore` while keeping all `.env*` files (except `.env.example`) strictly git-ignored across both `Website/` and `Centralised Calendar/`.
    - Added `.nvmrc` (`22`) and a zero-dependency root `package.json` exposing `npm run setup-env` (`setup-env:local`, `setup-env:test`, `setup-env:prod`, `build`, `lint`, `test`), wired `"setup-env": "node ../scripts/setup-env.mjs"` into both `Website/package.json` and `Centralised Calendar/package.json`, and guarded `Website`'s `deploy` script with `node ../scripts/setup-env.mjs --env=prod --skip-install &&` so Firebase Hosting bundles can never be built/deployed with empty or synthetic Firebase/App Check keys.
 2. **Cross-Platform, Redacted `scripts/setup-env.mjs` & Unit Suite (`scripts/setup-env.test.mjs`, `.github/workflows/ci.yml`, `README.md`):**
-   - Built `scripts/setup-env.mjs` supporting `--env=local|test|prod` (plus `--force`, `--check-only`, `--skip-install`, `--with-firebase-cli`/`--skip-firebase-cli`) with strict secret redaction (`[SET, N chars]`, zero key/token values ever printed to stdout/stderr).
+   - Built `scripts/setup-env.mjs` supporting `--env=local|test|prod` (plus `--force`, `--check-only`, `--skip-install`, `--with-firebase-cli`/`--skip-firebase-cli`) with strict secret redaction (`[SET, N chars]`, zero key/token values ever printed to stdout/stderr) and linear `O(n)` Java version matching (`ac71216`, zero CodeQL regex alerts).
    - **`local` (interactive default):** Checks Node version against `.nvmrc` (`22`, non-blocking warning with `nvm` instructions), Java `21+`, 4-package `node_modules`, and `calendar-runtime.cjs`; downloads and SHA-256-verifies the official standalone `firebase-tools` `v15.38.1` binary (`win32`/`linux`/`darwin`) into `~/.cache/firebase-tools/` with a `~/.local/bin/firebase` (`.cmd` on Windows, registered in User `PATH`) shim that resolves `node ` to `process.execPath` inside `emulators:exec`; and fetches the canonical `"central-cal"` Web App SDK config (`apps:sdkconfig`) + official Firebase App Check REST API `recaptchaEnterpriseConfig` site key (`VITE_FIREBASE_APPCHECK_SITE_KEY`) into git-ignored `Website/.env.local` and `Centralised Calendar/.env.local`.
    - **`test` (`CI=true` default):** Zero-credential CI/emulator bootstrap falling back to deterministic synthetic `demo-mwa` values; wired into `.github/workflows/ci.yml` (`hygiene-and-build` job) alongside `node --test scripts/setup-env.test.mjs`.
    - **`prod`:** Strict fail-closed validation rejecting empty, placeholder, or `demo-mwa` values on any required `VITE_FIREBASE_*` or `VITE_FIREBASE_APPCHECK_SITE_KEY` variable.
 
 Verification and status:
-- Executed `npm run setup-env` and `nvm install 22` (`v22.23.5`) on the local Windows workstation: verified SHA-256 standalone `firebase` `15.38.1` at `~/.local/bin/firebase.cmd`, populated git-ignored `Website/.env.local` and `Centralised Calendar/.env.local` with all 9 keys (redacted), passed `node scripts/setup-env.mjs --env=prod --check-only`, passed `scripts/setup-env.test.mjs` (**6/6**), and verified `git check-ignore` + `git status` confirm `.env.local` files remain untracked.
-- Zero live Firebase Hosting or Cloud Functions deployments were executed in this PR. Opening PR against `main` (`Closes #41`) to verify all 5 CI + CodeQL checks pass green and squash-merge.
+- Executed `npm run setup-env` and `nvm install 22` (`v22.23.5`) on the local Windows workstation: verified SHA-256 standalone `firebase` `15.38.1` at `~/.local/bin/firebase.cmd`, populated git-ignored `Website/.env.local` and `Centralised Calendar/.env.local` with all 9 keys (redacted), passed `node scripts/setup-env.mjs --env=prod --check-only`, passed `scripts/setup-env.test.mjs` (**6/6**), passed `npm --prefix Website run build` with real Firebase + App Check config bundled, and verified `git check-ignore` + `git status` confirm `.env.local` files remain untracked.
+- All 5 GitHub Actions checks passed green on PR `#42` (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `47982977135`, `CodeQL (JavaScript)` run `47982976848`, and `CodeQL`), PR `#42` squash-merged into `main` as `5a594cb` (closing `#41` and ticked `[x]` in Epic `#36`), and `main` push CI run `47983246711` passed all 3 jobs green. Zero live Firebase Hosting or Cloud Functions deployments were required or executed for this tooling PR. Local checkout is on `main` (`5a594cb`) with only this post-merge handover verification note updated locally (to be included in the next authorized PR commit).
 
 ## Calendar REST `/v1/*` MWA CORS allowlist, route rate limiting, status parity & permanent `grilling` rule (Issue #31 / PR #40) — 8 December 2026
 

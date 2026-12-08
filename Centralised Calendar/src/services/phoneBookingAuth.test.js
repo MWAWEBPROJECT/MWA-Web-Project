@@ -8,8 +8,8 @@ import {createServer} from 'vite';
 import react from '@vitejs/plugin-react';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-async function fixture({siteKey='synthetic-key',existing=false,failInit=false}={},check){
- const calls=[],app={name:'mwa-booking-phone-verification'},state={calls,app,existing,failInit};
+async function fixture({siteKey='synthetic-key',apiKey='synthetic-local-api-key',existing=false,failInit=false}={},check){
+ const calls=[],app={name:'mwa-booking-phone-verification'},state={calls,app,existing,failInit,apiKey};
  globalThis.__phoneAuthTest=state;
  const mocks={name:'phone-auth-lazy-test',enforce:'pre',resolveId(source){
   if(['phone-test/app','phone-test/app-check','phone-test/auth'].includes(source))return '\0phone-'+source;
@@ -24,7 +24,7 @@ async function fixture({siteKey='synthetic-key',existing=false,failInit=false}={
   if(id==='\0phone-phone-test/app')return state+`export const getApps=()=>state.existing?[state.app]:[],initializeApp=()=>{state.calls.push('initializeApp');return state.app;};`;
   if(id==='\0phone-phone-test/app-check')return state+`export class ReCaptchaEnterpriseProvider{constructor(key){this.key=key;}}export const initializeAppCheck=(app,options)=>{state.calls.push('initializeAppCheck');state.options=options;state.checkedApp=app;if(state.failInit)throw Error('Synthetic App Check failure');};`;
   if(id==='\0phone-phone-test/auth')return state+`export const getAuth=app=>{state.calls.push('getAuth');return {app};},inMemoryPersistence='memory',setPersistence=async()=>{state.calls.push('setPersistence');},signInWithPhoneNumber=async()=>{state.calls.push('signInWithPhoneNumber');return {confirm:async()=>({user:{getIdToken:async()=> 'synthetic-token'}})};},signOut=async()=>{state.calls.push('signOut');},onAuthStateChanged=()=>()=>{};export class RecaptchaVerifier{constructor(){state.calls.push('RecaptchaVerifier');}clear(){state.calls.push('clear');}}`;
-  if(id==='\0phone-config')return 'export const firebaseConfig={};';
+  if(id==='\0phone-config')return `export const firebaseConfig=${JSON.stringify(apiKey?{apiKey}:{})};`;
   if(id==='\0phone-main-firebase')return 'export const auth={currentUser:null};';
   if(id==='\0phone-events')return 'export const '+['submitBooking','decideBooking','updateBookingScoped','createRecurringBooking','deleteBooking','checkSlotConflicts','previewRecurringBooking','startBookingVerification','verifyBookingEmailCode','verifyBookingMobile','fetchAllAdminBookings'].map(name=>name+'=async()=>({})').join(',')+';';
   if(id==='\0phone-context')return 'export const useOptionalAuth=()=>null;';
@@ -83,6 +83,12 @@ test('failed phone App Check initialisation surfaces the error, blocks Auth requ
   state.failInit=false;await service.sendBookingPhoneCode('0412345678');
   assert.equal(state.calls.filter(value=>value==='initializeAppCheck').length,2);
   assert.equal(state.calls.filter(value=>value==='signInWithPhoneNumber').length,1);
+ });
+});
+test('unconfigured Firebase API key rejects phone SMS send without initialising Firebase',async()=>{
+ await fixture({apiKey:''},async({service,state})=>{
+  await assert.rejects(service.sendBookingPhoneCode('0412345678'),/Mobile SMS verification requires live Firebase configuration\./);
+  assert.equal(state.calls.length,0);
  });
 });
 test('pinned Firebase Auth resolves a late App Check provider on each request; failed optional lookup is not cached',async()=>{
