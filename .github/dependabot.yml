@@ -5,6 +5,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 10
     labels:
       - "area:ci-cd"
       - "area:ops"
@@ -12,12 +13,16 @@ updates:
       actions:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/Website"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 10
     labels:
       - "area:website"
       - "area:ci-cd"
@@ -25,12 +30,16 @@ updates:
       website-deps:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/Website/functions"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 10
     labels:
       - "area:functions"
       - "area:ci-cd"
@@ -38,12 +47,16 @@ updates:
       website-functions-deps:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/Centralised Calendar"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 10
     labels:
       - "area:calendar"
       - "area:ci-cd"
@@ -51,12 +64,16 @@ updates:
       calendar-deps:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/Centralised Calendar/functions"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 10
     labels:
       - "area:functions"
       - "area:calendar"
@@ -65,3 +82,6 @@ updates:
       calendar-functions-deps:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
