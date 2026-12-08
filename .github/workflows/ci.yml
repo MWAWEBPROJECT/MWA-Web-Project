@@ -146,18 +146,20 @@ jobs:
             printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_RAW_BIN" | sha256sum --check --strict
           fi
           chmod +x "$CLI_RAW_BIN"
-          # Standalone firebase-tools-linux is packaged with @yao-pkg/pkg, whose child_process.spawn
-          # hook intercepts emulators:exec commands starting literally with "node " and redirects them
-          # into pkg's internal runtime (which fails on Node's --test flag). Prefixing "env " ensures
-          # emulators:exec delegates to the setup-node Node 22 binary on PATH.
+          # Standalone firebase-tools-linux is packaged with @yao-pkg/pkg, whose child_process
+          # hook intercepts emulators:exec commands starting with "node " / "env node " and redirects
+          # them into pkg's internal runtime (which fails on Node's --test flag). Resolving "node "
+          # to the absolute setup-node Node 22 binary path bypasses pkg's command-prefix rewrite.
           cat <<'EOF' > "$CLI_WRAPPER"
           #!/usr/bin/env bash
           set -euo pipefail
           if [[ "${1:-}" == "emulators:exec" ]]; then
+            REAL_NODE="$(type -P node)"
+            ESCAPED_NODE="$(printf '%q' "$REAL_NODE")"
             ARGS=()
             for arg in "$@"; do
               if [[ "$arg" == node\ * ]]; then
-                ARGS+=("env $arg")
+                ARGS+=("${ESCAPED_NODE} ${arg#node }")
               else
                 ARGS+=("$arg")
               fi
