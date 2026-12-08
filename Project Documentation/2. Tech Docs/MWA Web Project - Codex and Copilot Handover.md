@@ -3,9 +3,26 @@
 
 # MWA Web Project — Codex / Copilot handover
 
-## Calendar REST `/v1/*` MWA CORS allowlist, route rate limiting, status parity & permanent `grilling` rule (Issue #31) — 8 December 2026
+## Automated secret-safe `npm run setup-env` (`local`/`test`/`prod`) bootstrap & App Check pre-deploy guard (Issue #41) — 8 December 2026
 
-Implemented Calendar Express REST API (`/v1/*`) transport-security hardening (`#31`, part of Epic `#36`, resolving CodeQL alerts `#1`–`#4`) and persisted the mandatory `grilling` (`/grill-me`) workflow rule on branch `security/calendar-rest-cors-and-rate-limiting` off `main` (`43b73a6`, verified zero file overlap with `wip/sanctuary-snapshot-2026-12-08`):
+Logged and implemented **Issue `#41`** (linked under Epic `#36`, closing the November handover gap on reproducible main-checkout Firebase + App Check build configuration) on branch `chore/automated-setup-env-bootstrap` off `main` (`ff2bf0f`):
+
+1. **Workspace Bootstrap & Git Whitelisting (`.gitignore`, `.nvmrc`, `package.json`, `Website/package.json`, `Centralised Calendar/package.json`):**
+   - Whitelisted `!/.nvmrc`, `!/package.json`, `!/scripts/`, and `!/scripts/**` in `.gitignore` while keeping all `.env*` files (except `.env.example`) strictly git-ignored across both `Website/` and `Centralised Calendar/`.
+   - Added `.nvmrc` (`22`) and a zero-dependency root `package.json` exposing `npm run setup-env` (`setup-env:local`, `setup-env:test`, `setup-env:prod`, `build`, `lint`, `test`), wired `"setup-env": "node ../scripts/setup-env.mjs"` into both `Website/package.json` and `Centralised Calendar/package.json`, and guarded `Website`'s `deploy` script with `node ../scripts/setup-env.mjs --env=prod --skip-install &&` so Firebase Hosting bundles can never be built/deployed with empty or synthetic Firebase/App Check keys.
+2. **Cross-Platform, Redacted `scripts/setup-env.mjs` & Unit Suite (`scripts/setup-env.test.mjs`, `.github/workflows/ci.yml`, `README.md`):**
+   - Built `scripts/setup-env.mjs` supporting `--env=local|test|prod` (plus `--force`, `--check-only`, `--skip-install`, `--with-firebase-cli`/`--skip-firebase-cli`) with strict secret redaction (`[SET, N chars]`, zero key/token values ever printed to stdout/stderr).
+   - **`local` (interactive default):** Checks Node version against `.nvmrc` (`22`, non-blocking warning with `nvm` instructions), Java `21+`, 4-package `node_modules`, and `calendar-runtime.cjs`; downloads and SHA-256-verifies the official standalone `firebase-tools` `v15.38.1` binary (`win32`/`linux`/`darwin`) into `~/.cache/firebase-tools/` with a `~/.local/bin/firebase` (`.cmd` on Windows, registered in User `PATH`) shim that resolves `node ` to `process.execPath` inside `emulators:exec`; and fetches the canonical `"central-cal"` Web App SDK config (`apps:sdkconfig`) + official Firebase App Check REST API `recaptchaEnterpriseConfig` site key (`VITE_FIREBASE_APPCHECK_SITE_KEY`) into git-ignored `Website/.env.local` and `Centralised Calendar/.env.local`.
+   - **`test` (`CI=true` default):** Zero-credential CI/emulator bootstrap falling back to deterministic synthetic `demo-mwa` values; wired into `.github/workflows/ci.yml` (`hygiene-and-build` job) alongside `node --test scripts/setup-env.test.mjs`.
+   - **`prod`:** Strict fail-closed validation rejecting empty, placeholder, or `demo-mwa` values on any required `VITE_FIREBASE_*` or `VITE_FIREBASE_APPCHECK_SITE_KEY` variable.
+
+Verification and status:
+- Executed `npm run setup-env` and `nvm install 22` (`v22.23.5`) on the local Windows workstation: verified SHA-256 standalone `firebase` `15.38.1` at `~/.local/bin/firebase.cmd`, populated git-ignored `Website/.env.local` and `Centralised Calendar/.env.local` with all 9 keys (redacted), passed `node scripts/setup-env.mjs --env=prod --check-only`, passed `scripts/setup-env.test.mjs` (**6/6**), and verified `git check-ignore` + `git status` confirm `.env.local` files remain untracked.
+- Zero live Firebase Hosting or Cloud Functions deployments were executed in this PR. Opening PR against `main` (`Closes #41`) to verify all 5 CI + CodeQL checks pass green and squash-merge.
+
+## Calendar REST `/v1/*` MWA CORS allowlist, route rate limiting, status parity & permanent `grilling` rule (Issue #31 / PR #40) — 8 December 2026
+
+Implemented and merged Calendar Express REST API (`/v1/*`) transport-security hardening via PR `#40` (`security/calendar-rest-cors-and-rate-limiting` → `main` as squash commit `ff2bf0f`, closing `#31` under Epic `#36` and resolving CodeQL alerts `#1`–`#4`), and persisted the mandatory `grilling` (`/grill-me`) workflow rule:
 
 1. **Permanent `grilling` (`/grill-me`) Pre-Execution Rule (`AGENTS.md`, `.github/copilot-instructions.md`, `~/.gemini/GEMINI.md`):**
    - Added a standing rule in both repo instruction files (`AGENTS.md` and `.github/copilot-instructions.md`) and global `~/.gemini/GEMINI.md` requiring assistants to explore codebase/repository facts first, interview the user one decision at a time with recommended answers via the `grilling` (`/grill-me`) skill until reaching shared understanding, and obtain explicit confirmation before enacting any new piece of work.
@@ -23,7 +40,13 @@ Implemented Calendar Express REST API (`/v1/*`) transport-security hardening (`#
 
 Verification and status:
 - Local `npm --prefix "Centralised Calendar/functions" run lint`, `npm --prefix "Centralised Calendar/functions" test` (**186 passed, 0 failed**, 34 emulator-only skipped, including all 5 new `restSecurity.test.js` suites), integrated `npm --prefix Website run build`, and `git diff --check` passed.
-- Zero live Firebase Hosting or Cloud Functions (`api`) deployments were executed in this change (Git/CI/CodeQL delivery only; live `functions:api` deployment remains pending explicit release approval). Opening PR against `main` (`Closes #31`) to verify all 5 CI + CodeQL checks pass green, squash-merge, and confirm CodeQL alerts `#1`–`#4` transition to closed/fixed.
+- All 5 GitHub Actions checks passed green on PR `#40` (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `47973670337`, `CodeQL (JavaScript)` run `47973670329`, and `CodeQL`), PR `#40` squash-merged into `main` as `ff2bf0f` (closing `#31`), and both `main` push workflows (`CI` run `47974135672` and `CodeQL Security Scan` run `47974135616`) passed green.
+- Verified via GitHub Code Scanning API that CodeQL alerts `#1` (`js/cors-permissive-configuration`), `#2`, `#3`, and `#4` (`js/missing-rate-limiting`) all automatically transitioned to **`fixed`** (`fixed_at: 2026-12-08T02:52:11Z`) with zero new alerts introduced (open alerts dropped from `10` to `6`: `#5`–`#10` tracked in `#32`).
+- **Live Firebase Deployment Verified (`8 December 2026`):** Deployed `functions:api` (`Centralised Calendar/firebase.json`, codebase `default`, Node.js 22 2nd Gen in `australia-southeast1`) to production Firebase project `project-7a4fb531-414f-4ade-88e` (zero other Cloud Functions, Hosting targets, or Firestore rules touched). Read-only HTTP checks against `https://project-7a4fb531-414f-4ade-88e.web.app/v1/events` confirmed:
+  1. Allowlisted `OPTIONS` (`Origin: https://mwa-community-web.web.app`) → HTTP **`204`**, `Access-Control-Allow-Origin: https://mwa-community-web.web.app`, `Vary: Origin`.
+  2. Disallowed `OPTIONS` (`Origin: https://evil.example`) → HTTP **`403`**, `Access-Control-Allow-Origin` omitted (`null`).
+  3. Allowlisted `GET` (`Origin: https://mwa-community-web.web.app`) → HTTP **`200`**, `Access-Control-Allow-Origin: https://mwa-community-web.web.app`, `X-Content-Type-Options: nosniff`, `RateLimit: limit=60, remaining=59, reset=60`, `RateLimit-Policy: 60;w=60` (zero mutations or burst probes executed).
+- Local checkout is on `main` (`ff2bf0f`) with only this post-merge/post-deploy handover verification note updated locally (to be included in the next authorized PR commit). Next step: proceed with remaining backlog items (`#32` or Sanctuary rollout Epics `#11`–`#15`).
 
 ## Pre-Epic #11 CI hotfix: SHA-256 pinned standalone `firebase-tools` & Dependabot minor/patch split (Issue #30 / PR #37) — 8 December 2026
 

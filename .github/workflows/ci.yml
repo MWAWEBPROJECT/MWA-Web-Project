@@ -58,6 +58,12 @@ jobs:
           npm --prefix Website ci
           npm --prefix "Centralised Calendar" ci
 
+      - name: Bootstrap test environment & run setup-env unit tests
+        run: |
+          node --check scripts/setup-env.mjs
+          node --test scripts/setup-env.test.mjs
+          npm run setup-env -- --env=test --skip-install
+
       - name: Frontend syntax checks
         run: |
           npm --prefix Website run lint
