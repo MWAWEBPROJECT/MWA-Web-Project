@@ -3,6 +3,29 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## Homepage `getPublicEvents` 400 & `/api/niaz/public` 404 fixes (Issue #48) — 9 December 2026 (10:18 AEDT)
+
+User-approved after a `/grill-me` session on branch `fix/homepage-calendar-niaz-console-errors` (from `main` `783fa10`). Decisions: fix both frontend and backend for `getPublicEvents` `400`; align Niaz eligibility with `publicProjection.js` and `donation-records.js` so confirmed `MWA Programs` events are always public and Niaz-eligible regardless of raw `visibility`; log single bug ticket `#48` and open PR closing `#48` with zero live Firebase deployments yet.
+
+**Affected files:**
+- **`getPublicEvents` 400 fix:**
+  - `Website/website/community-calendar.jsx`: Guarded the range-fetch `useEffect` with `if (!range) return;` so `CommunityCalendar` waits until `SharedDateCalendar` emits the initial month range rather than firing an immediate un-ranged `fetchPublicEvents({})` call on mount.
+  - `Centralised Calendar/src/services/publicEventsPayload.mjs` & `Centralised Calendar/src/services/eventsService.js`: Added pure `publicEventsPayload()` omitting `undefined`/`null` `from`, `to`, and `cursor` keys so `@firebase/functions` never serializes `{ from: null, to: null, cursor: null }`.
+  - `Centralised Calendar/functions/publicQuery.js` & `Centralised Calendar/functions/index.js`: Added `resolveEventRange(from, to)` treating `from == null && to == null` as omitted (`defaultFeedRange()`), while still rejecting half-missing bounds.
+  - `Centralised Calendar/src/services/publicEventsPayload.test.mjs` & `Centralised Calendar/functions/publicQuery.test.js`: Added unit/regression tests for omitted/null callable fields and `resolveEventRange(null, null)`.
+- **`/api/niaz/public` 404 fix:**
+  - `Website/functions/niaz-model.js` (`eligible()`) & `Website/functions/niaz-api.js` (`assignmentEvents()`): Removed the redundant raw `event?.visibility === 'public'` check so confirmed `MWA Programs` events are always public and Niaz-eligible regardless of stored `visibility`, matching `publicProjection.js` and `donation-records.js`.
+  - `Website/functions/niaz-model.test.js` & `Website/functions/niaz-api.test.js`: Added regression tests verifying confirmed `MWA Programs` with omitted or `'private'` `visibility` pass `M.eligible()`, `assignmentEvents()`, and `eventDetail(..., { publicOnly: true })` without `404`, while pending programmes and non-`MWA Programs` bookings remain excluded (`404`).
+
+**Verification:**
+- `npm --prefix Website test`: **84 tests, 82 passed, 0 failed** (2 emulator-only skipped), including Admin Team owner/read-only render checks.
+- `npm --prefix "Centralised Calendar" test`: **89 tests, 89 passed, 0 failed**, including `publicEventsPayload.test.mjs` and Admin Team render check.
+- `npm --prefix Website/functions test`: **248 tests, 218 passed, 0 failed** (30 emulator-only skipped), including updated `niaz-model.test.js` and `niaz-api.test.js`.
+- `npm --prefix "Centralised Calendar/functions" test`: **221 tests, 187 passed, 0 failed** (34 emulator-only skipped), including `publicQuery.test.js`.
+- `npm run lint`: passed across root `setup-env.mjs` and all 4 packages (`0` errors).
+- `npm --prefix Website run build`: passed (`index-cX8oF-PP.js` `65.16 kB` / `22.99 kB` gzip; `community-calendar-CUl5SZid.js` `13.41 kB` / `5.17 kB` gzip; embedded Calendar `index-imdjVAlC.js` `223.15 kB` / `68.14 kB` gzip).
+- **Not deployed:** Zero live Firebase Hosting or Cloud Functions deployments were executed. After PR merge and user go-ahead, deploying `hosting:website`, `mwa-website:websiteCmsApi`, and `getPublicEvents` will ship these fixes live.
+
 ## Dependency security, phantom `esbuild`, `engines.node` & `xlsx` → `exceljs` migration (Issue #33) — 9 December 2026 (04:55 AEDT)
 
 User-approved after a `/grill-me` session on branch `chore/deps-audit-esbuild-exceljs` (from `main` `eb8af55`). Decisions: fold open Dependabot PRs `#38` & `#39` + non-breaking `npm audit fix` + targeted server High-CVE bumps (`sharp@^0.35.6`, `nodemailer@^10.6.4`) and semver-compatible `@grpc/grpc-js@^1.14.7` override into one clean `#33` PR; defer heavy major framework upgrades (`react 19`, `vite 8`, `express 5`, `firebase 13`, `firebase-admin 14`, `firebase-functions 7`) to a dedicated follow-up issue under Epic `#36`; declare `esbuild` explicitly in `Website/package.json`; align `engines.node` to `>=22` in both frontends while keeping exact `"22"` in both `functions/package.json` files for Cloud Functions 2nd Gen; migrate all 3 remaining `cdn.sheetjs.com` `xlsx` call sites to `exceljs`; open PR closing `#33` with zero live Firebase Hosting or Cloud Functions deployments yet.
@@ -35,7 +58,11 @@ User-approved after a `/grill-me` session on branch `chore/deps-audit-esbuild-ex
 - `git grep -n "cdn.sheetjs.com"` across `Website`, `Centralised Calendar`, `scripts`: **0 matches**.
 - `git diff --check`: clean (`0` errors).
 - **Not deployed:** Zero live Firebase Hosting or Cloud Functions deployments were executed.
-- **Git & PR status:** Branch `chore/deps-audit-esbuild-exceljs` ready to push and open PR closing `#33` (plus follow-up issue for deferred major framework upgrades).
+- **Git & PR status:** All 5 GitHub Actions checks passed green on PR `#47` (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `48124561005`, `CodeQL (JavaScript)` run `48124561166`, and `CodeQL`). PR `#47` squash-merged into `main` as `783fa10` (closing `#33`; `main` push `CI` run `48126137467` and `CodeQL Security Scan` run `48126137437` queued/running), follow-up Issue `#46` logged for deferred major framework upgrades, and superseded Dependabot PRs `#38` & `#39` closed with their remote branches deleted.
+- **Branch pruning & repo auto-merge governance:**
+  - Pruned confirmed stale branches: deleted remote `chore/deps-audit-esbuild-exceljs`, `feature/competition-management-foundation` (`0` commits ahead of `main`), and Dependabot `#38`/`#39` branches; deleted local `chore/deps-audit-esbuild-exceljs` and `ci/devops-pipeline-and-repo-governance` (merged PR `#20`); ran `git fetch --prune origin`. Kept local Sanctuary backups (`wip/sanctuary-snapshot-2026-12-08`, `local/preview-sanctuary`, `fix/mobile-header-pinned-tools`) and the 3 unmerged remote branches (`feature/niaz-inline-sponsor`, `feature/competition-management-completion`, `saj0786-booking-security-remediation`).
+  - **Blocked on GitHub repo admin role:** Enabling `allow_auto_merge`, `delete_branch_on_merge`, and a `main` required-checks ruleset returned HTTP `404` because the authenticated `gh` account holds `push` (Write) rather than `admin` (`permissions.admin: false`) on `MWAWEBPROJECT/MWA-Web-Project`. The repo owner can toggle **Allow auto-merge** + **Automatically delete head branches** in **Settings → General** and add a `main` ruleset requiring the 5 CI/CodeQL checks in **Settings → Rules → Rulesets**.
+  - Local checkout is on `main` (`783fa10`) with only this post-merge handover update locally (to be included in the next authorized PR commit). Next: proceed to `#4` or `#21` (or deploy `#33` functions/hosting) on user go-ahead via `/grill-me`.
 
 ## CodeQL Website HTML/DOM sanitization & regex remediation (Issue #32) — 9 December 2026 (00:02 AEDT)
 

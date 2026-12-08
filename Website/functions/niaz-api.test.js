@@ -24,12 +24,25 @@ function database(seed={}){
 const actor={uid:'synthetic-admin',email:'synthetic@example.org'};
 const event={title:'Synthetic programme',status:'confirmed',visibility:'public',departmentName:'MWA Programs',startAt:'2027-01-11T08:00:00.000Z',endAt:'2027-01-11T10:00:00.000Z',seriesId:'series1'};
 const person={uid:null,email:'demo@example.org',phone:'',ownerKey:'verified-contact-1'};
-test('assignment event index exposes only eligible public programme fields',async()=>{
- const db=database({'events/public':{...event,contactEmail:'private@example.org'},'events/private':{...event,visibility:'private'},'events/booking':{...event,departmentName:'Events Booking'}});
+test('assignment event index exposes only eligible confirmed MWA programme fields',async()=>{
+ const legacyEvent={...event};delete legacyEvent.visibility;
+ const db=database({
+  'events/public':{...event,contactEmail:'private@example.org'},
+  'events/legacy-programme':legacyEvent,
+  'events/private-flag-programme':{...event,visibility:'private'},
+  'events/pending-programme':{...event,status:'pending'},
+  'events/booking':{...event,departmentName:'Events Booking'},
+  'events/private-booking':{...event,departmentName:'Events Booking',visibility:'private'}
+ });
  const result=await A.assignmentEvents(db);
- assert.deepEqual(result.items.map(row=>row.id),['public']);
+ assert.deepEqual(result.items.map(row=>row.id),['legacy-programme','private-flag-programme','public']);
  assert.deepEqual(Object.keys(result.items[0]).sort(),['audience','id','seriesId','startAt','title']);
  assert.equal(JSON.stringify(result).includes('private@example.org'),false);
+ const publicDetail=await A.eventDetail(db,'legacy-programme',{publicOnly:true});
+ assert.deepEqual(publicDetail,{eventId:'legacy-programme',sponsors:[],testDonors:[]});
+ const flaggedDetail=await A.eventDetail(db,'private-flag-programme',{publicOnly:true});
+ assert.deepEqual(flaggedDetail,{eventId:'private-flag-programme',sponsors:[],testDonors:[]});
+ await assert.rejects(A.eventDetail(db,'private-booking',{publicOnly:true}),error=>error.status===404);
 });
 test('Events admin sees approved private sponsor name while public response protects it',async()=>{
  const db=database({

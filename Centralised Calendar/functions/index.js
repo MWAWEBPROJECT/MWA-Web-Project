@@ -89,8 +89,7 @@ function boundedAdminEventQuery(query, range, cursor) {
 }
 
 function parseEventRange(from, to) {
-  if (from === undefined && to === undefined) return publicQuery.defaultFeedRange();
-  try { return publicQuery.validateRange(from, to); }
+  try { return publicQuery.resolveEventRange(from, to); }
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
 }
 
