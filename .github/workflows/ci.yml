@@ -102,6 +102,9 @@ jobs:
     name: Cloud Functions & Firestore Emulator Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      FIREBASE_TOOLS_VERSION: v15.38.1
+      FIREBASE_TOOLS_SHA256: 46852e021161ae0207cd880c08b21cb312747522643b14fee4126b5810803428
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -116,7 +119,33 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
-          key: firebase-firestore-emulator-v1
+          key: firebase-firestore-emulator-${{ env.FIREBASE_TOOLS_VERSION }}
+
+      - name: Cache standalone Firebase CLI binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase-tools
+          key: firebase-tools-linux-${{ env.FIREBASE_TOOLS_VERSION }}-${{ env.FIREBASE_TOOLS_SHA256 }}
+
+      - name: Install & verify standalone Firebase CLI (SHA-256)
+        run: |
+          set -euo pipefail
+          CLI_DIR="$HOME/.cache/firebase-tools"
+          CLI_BIN="$CLI_DIR/firebase"
+          mkdir -p "$CLI_DIR"
+          if [ ! -f "$CLI_BIN" ] || ! printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_BIN" | sha256sum --check --strict --status; then
+            echo "Downloading standalone firebase-tools ${FIREBASE_TOOLS_VERSION}..."
+            curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+              "https://github.com/firebase/firebase-tools/releases/download/${FIREBASE_TOOLS_VERSION}/firebase-tools-linux" \
+              --output "${CLI_BIN}.tmp"
+            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "${CLI_BIN}.tmp" | sha256sum --check --strict
+            mv "${CLI_BIN}.tmp" "$CLI_BIN"
+          else
+            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_BIN" | sha256sum --check --strict
+          fi
+          chmod +x "$CLI_BIN"
+          echo "$CLI_DIR" >> "$GITHUB_PATH"
+          "$CLI_BIN" --version
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -129,13 +158,12 @@ jobs:
             Centralised Calendar/package-lock.json
             Centralised Calendar/functions/package-lock.json
 
-      - name: Install dependencies & Firebase CLI
+      - name: Install package dependencies
         run: |
           npm --prefix Website ci
           npm --prefix Website/functions ci
           npm --prefix "Centralised Calendar" ci
           npm --prefix "Centralised Calendar/functions" ci
-          npm install --global firebase-tools@^13.29.0
 
       - name: Cloud Functions syntax checks
         run: |
