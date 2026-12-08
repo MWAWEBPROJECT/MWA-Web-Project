@@ -4,7 +4,7 @@ import { Download, Filter, Trash2, Upload, ChevronDown } from 'lucide-react';
 import { hijriLabel, dateKeyInOrgTz, timeKeyInOrgTz } from '../utils/dateUtils.js';
 import { downloadCsv, downloadIcs } from '../services/exportService.js';
 import { importBookings, recomputeAllConflicts } from '../services/eventsService.js';
-import { EXPORT_HEADERS, MAX_IMPORT_FILE_BYTES, bookingsToRows } from '../utils/excelUtils.js';
+import { MAX_IMPORT_FILE_BYTES, buildBookingsExportBuffer, parseBookingsWorkbookBuffer } from '../utils/excelUtils.js';
 import { EMPTY_BOOKING_FILTERS, filterBookings, activeFilterCount, describeFilters } from '../utils/bookingFilters.js';
 import { getHijriParts } from '../services/hijriService.js';
 import { downloadTemplateXlsx } from '../services/templateService.js';
@@ -69,11 +69,15 @@ export default function BookingsPage({ events: rawEvents, venues, departments, i
 
   async function exportXlsx() {
     setMsg('');
-    const XLSX = await import('xlsx');
-    const ws = XLSX.utils.aoa_to_sheet([EXPORT_HEADERS, ...bookingsToRows(exportList, fmt)]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Bookings');
-    XLSX.writeFile(wb, exportName('xlsx'));
+    const buffer = await buildBookingsExportBuffer(exportList, fmt);
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = exportName('xlsx');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   async function downloadTemplate() {
@@ -90,10 +94,7 @@ export default function BookingsPage({ events: rawEvents, venues, departments, i
     if (file.size > MAX_IMPORT_FILE_BYTES) { setMsg('File is too large (max 2 MB).'); return; }
     setBusy(true);
     try {
-      const XLSX = await import('xlsx');
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: true });
+      const { rows } = await parseBookingsWorkbookBuffer(await file.arrayBuffer());
       if (rows.length > MAX_ROWS) { setMsg(`Too many rows (${rows.length}). The limit is ${MAX_ROWS} per import.`); return; }
       const result = await importBookings(rows, true);
       setReport({ rows, result });

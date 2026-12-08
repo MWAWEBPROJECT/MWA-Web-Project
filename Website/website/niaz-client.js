@@ -41,17 +41,37 @@ export async function importTemplate(){
  ]});
  return new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
+function excelCellText(value){
+ if(value===undefined||value===null)return '';
+ if(value instanceof Date)return Number.isFinite(value.getTime())?value.toISOString().slice(0,10):'';
+ if(typeof value==='object'){
+  if('result' in value)return excelCellText(value.result);
+  if(Array.isArray(value.richText))return value.richText.map(part=>(part&&part.text)||'').join('');
+  if(typeof value.text==='string')return value.text;
+  if('error' in value)return '';
+  return '';
+ }
+ return String(value);
+}
 export async function readImport(file){
  if(file.size>2*1024*1024)throw Error('Choose an import under 2 MB.');
  if(file.name.toLowerCase().endsWith('.csv')){const parsed=parseCSV(await file.text());if(parsed.rows.length>500)throw Error('Use a header and up to 500 populated rows.');return parsed;}
  if(!file.name.toLowerCase().endsWith('.xlsx'))throw Error('Choose an Excel .xlsx or UTF-8 .csv file.');
- const XLSX=await import('xlsx'),book=XLSX.read(await file.arrayBuffer(),{type:'array'});
- const sheet=book.Sheets['Niaz Sponsors']||book.Sheets[book.SheetNames[0]];
+ const ExcelJS=(await import('exceljs')).default,book=new ExcelJS.Workbook();
+ await book.xlsx.load(await file.arrayBuffer());
+ const sheet=book.getWorksheet('Niaz Sponsors')||book.worksheets[0];
  if(!sheet)throw Error('Choose a workbook with a sponsor sheet.');
- const [headers=[],...rows]=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false});
- const populated=rows.filter(row=>row.some(value=>String(value).trim()));
- if(!headers.some(value=>String(value).trim())||populated.length>500)throw Error('Use a header and up to 500 populated rows.');
- return {headers:headers.map(String),rows:populated};
+ const headerRow=sheet.getRow(1),colCount=Math.max(headerRow.cellCount||0,sheet.columnCount||0);
+ const headers=[];for(let c=1;c<=colCount;c++)headers.push(excelCellText(headerRow.getCell(c).value));
+ while(headers.length&&!headers[headers.length-1].trim())headers.pop();
+ const rows=[];
+ for(let r=2;r<=sheet.rowCount;r++){
+  const row=sheet.getRow(r),cells=[];
+  for(let c=1;c<=headers.length;c++)cells.push(excelCellText(row.getCell(c).value));
+  if(cells.some(value=>value.trim()))rows.push(cells);
+ }
+ if(!headers.some(value=>value.trim())||rows.length>500)throw Error('Use a header and up to 500 populated rows.');
+ return {headers,rows};
 }
 export async function workbook(sheets){
  const ExcelJS=(await import('exceljs')).default,book=new ExcelJS.Workbook();
