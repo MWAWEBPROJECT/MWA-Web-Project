@@ -492,7 +492,7 @@ function checkRuntimeVersions({ repoRoot, log }) {
 
   const javaCheck = spawnSync('java', ['-version'], { encoding: 'utf8' });
   const javaOut = `${javaCheck.stdout || ''}\n${javaCheck.stderr || ''}`;
-  const versionMatch = javaOut.match(/version "(\d+)(?:\.[\d._]+)*"/i);
+  const versionMatch = javaOut.match(/version "(\d+)/i);
   if (javaCheck.status !== 0 || !versionMatch) {
     log(`[warn] Java runtime not detected on PATH (Java ${MIN_JAVA_MAJOR}+ is required only for local Firebase Firestore/Auth emulators).`);
   } else {
