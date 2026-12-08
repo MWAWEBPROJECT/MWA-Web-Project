@@ -660,7 +660,7 @@ export function BookingModalInner({
 
   return (
     <div className="overlay show" onClick={onClose}>
-      <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title" onClick={e => e.stopPropagation()}>
+      <div className={`dlg${repeating && preview ? ' series-review-dialog' : ''}`} role="dialog" aria-modal="true" aria-labelledby="booking-modal-title" onClick={e => e.stopPropagation()}>
         {closeButton}
         <h3 id="booking-modal-title" style={{ marginTop: 0, paddingRight: 36 }}>{editing ? 'Edit booking' : 'New booking request'}</h3>
 
@@ -924,11 +924,11 @@ export function BookingModalInner({
                 {preview.occurrences.map(o => (
                   <li key={o.index} className={o.hasConflict ? 'has-conflict' : ''}>
                     {fmtRange(o.startAt, o.endAt)}{o.hijri ? ` · ${fmtHijri(o.hijri)}` : ''}
-                    {o.hasConflict && <fieldset className="recurring-conflict-choices"><legend>Clashes with {o.conflicts.map(x => x.title).join(', ')}</legend>
+                    {o.hasConflict && <div className="recurring-conflict-choices" role="group" aria-label={`Clashes with ${o.conflicts.map(x => x.title).join(', ')}`}><strong className="recurring-conflict-title">Clashes with {o.conflicts.map(x => x.title).join(', ')}</strong>
                       <button type="button" aria-pressed={conflictChoices[o.index]?.action === 'skip'} onClick={() => setConflictChoices(current => ({ ...current, [o.index]: { action: 'skip' } }))} disabled={busy}>Keep existing programme; omit the new Iftar booking on this date</button>
                       {o.conflicts.length === 1 && o.conflicts[0].canMerge ? <button type="button" aria-pressed={conflictChoices[o.index]?.action === 'merge'} onClick={() => setConflictChoices(current => ({ ...current, [o.index]: { action: 'merge', conflictId: o.conflicts[0].id } }))} disabled={busy}>Create this date as private and pending, then review a merge with {o.conflicts[0].title}</button> : <p className="muted">A merge needs one overlapping MWA programme in the same venue.</p>}
                       <button type="button" aria-pressed={conflictChoices[o.index]?.action === 'review'} onClick={() => setConflictChoices(current => ({ ...current, [o.index]: { action: 'review' } }))} disabled={busy}>Create this date as private and pending for scheduling review</button>
-                    </fieldset>}
+                    </div>}
                   </li>
                 ))}
               </ol>

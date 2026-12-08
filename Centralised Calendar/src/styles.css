@@ -334,3 +334,19 @@ td.dt-cell { font-weight: 400; }
 .recurring-conflict-choices{max-height:280px;overflow-y:auto;overflow-x:hidden;min-width:0}.recurring-conflict-choices button{display:block;width:100%;min-width:0;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--foreground);font:inherit;line-height:1.45;cursor:pointer}.recurring-conflict-choices button:hover,.recurring-conflict-choices button:focus-visible{border-color:var(--primary)}.recurring-conflict-choices button[aria-pressed="true"]{border:2px solid var(--primary);box-shadow:0 3px 10px rgba(0,0,0,.1)}
 
 .niaz-card-editor{max-height:calc(100dvh - 32px);overflow-y:auto}.niaz-card-create{margin:12px 0;padding:14px;border:1px solid var(--bd);border-radius:12px;background:var(--card)}.niaz-card-create fieldset{border:0;padding:0;margin:0;min-width:0}.niaz-card-create legend{font-weight:700;padding:0 0 8px}.niaz-card-create label:not(.registration-check){display:grid;gap:5px;margin:9px 0}.niaz-card-create input:not([type="checkbox"]),.niaz-card-create textarea{width:100%;min-width:0}.niaz-card-create .registration-check{display:flex;align-items:flex-start;gap:8px;margin:10px 0}.niaz-card-create .niaz-card-actions{margin-top:12px}
+
+/* Series review: one vertical scroll area and full-width choices, even with long titles. */
+.series-review-dialog{max-width:min(700px,calc(100vw - 32px))}
+.series-review-dialog .recurring-preview{min-width:0;max-width:100%;overflow:hidden}
+.series-review-dialog .preview-list{width:100%;min-width:0;max-width:100%;overflow-y:auto;overflow-x:hidden;padding-right:10px;overflow-wrap:anywhere}
+.series-review-dialog .preview-list li{min-width:0;max-width:100%;padding:12px 0;border-bottom:1px solid var(--border)}
+.series-review-dialog .recurring-conflict-choices{display:flex;flex-direction:column;gap:9px;width:100%;max-width:100%;min-width:0;max-height:none;overflow:visible;padding:12px;margin:10px 0 0;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.series-review-dialog .recurring-conflict-title{display:block;font-size:13px;line-height:1.45;color:var(--foreground);overflow-wrap:anywhere}
+.series-review-dialog .recurring-conflict-choices button{flex:none;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:auto;min-height:42px;margin:0;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.45;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--foreground)}
+.series-review-dialog .recurring-conflict-choices button[aria-pressed="true"]{border:2px solid var(--primary);background:var(--secondary);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.series-review-dialog .recurring-conflict-choices p{line-height:1.5;overflow-wrap:anywhere}
+.series-review-dialog .recurring-preview>div:last-child{flex-wrap:wrap}
+.series-options,.series-option,.dlg-fields,.dlg .r2,.dlg .r2>div{min-width:0;max-width:100%}
+.dlg .r2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.series-option span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:640px){.series-review-dialog{max-width:none}.dlg .r2{grid-template-columns:1fr}.series-review-dialog .recurring-preview{padding:12px}.series-review-dialog .preview-list{padding-left:20px;padding-right:2px}}
