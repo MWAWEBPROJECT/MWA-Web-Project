@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.js\" \"src/**/*.test.mjs\"",
     "test:admin-team": "node --test src/components/AdminTeam.render.test.js",
-    "lint": "node --check src/firebase/firebase.js",
+    "lint": "node --check src/firebase/firebase.js && node --check src/utils/prayerTimes.js && node --check src/utils/dateUtils.js",
     "deploy": "npm --prefix ../Website run deploy"
   },
   "dependencies": {

@@ -3,6 +3,29 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## DevOps CI pipeline, 4-package test wiring, and repository governance (Epic #19 / PR 0) — 8 December 2026
+
+Established the automated Continuous Integration and repository governance baseline on branch `ci/devops-pipeline-and-repo-governance` (closing `#16`, `#17`, `#18`, and `#19`) ahead of rolling out the staged Sanctuary refresh backlog (`#1`–`#15`), and logged the post-rollout Design Architecture Roadmap (`#21`–`#24`):
+
+1. **Repository Hygiene & PR Governance (`.gitignore`, `.gitattributes`, `.github/PULL_REQUEST_TEMPLATE.md`):**
+   - Whitelisted `!/.gitattributes`, `!/.github/PULL_REQUEST_TEMPLATE.md`, `!/.github/dependabot.yml`, `!/.github/workflows/`, and `!/.github/workflows/**` in `.gitignore` while keeping `.env*`, credentials, and private local project documentation ignored (`git check-ignore` verified).
+   - Added `.gitattributes` to normalize text source/config line endings to `LF` across Windows, macOS, and Linux CI and mark binary formats explicitly.
+   - Added `.github/PULL_REQUEST_TEMPLATE.md` enforcing `AGENTS.md` checks (shared handover update, integrated build, unit/SSR tests, Admin Team owner + read-only render checks, permission catalog parity, secrets hygiene, and explicit deployment status).
+2. **Unified Test & Syntax Wiring Across All Four Packages (`Website/package.json`, `Centralised Calendar/package.json`, `Website/functions/package.json`, `Centralised Calendar/functions/package.json`):**
+   - Wired `npm test` (`--test-concurrency=1` to avoid Vite SSR HMR WebSocket port races) and expanded `lint`/`check` scripts across both frontends and both Cloud Functions packages (automatically picking up the new Competition Management suites on `main`, and syncing two stale upstream Niaz test assertions caught by CI: `Website/functions/niaz-access.test.js` line 50 `{sponsors:[],testDonors:[]}` and `Website/functions/niaz-api.emulator.test.js` line 22 251 immediately-approved masked rows).
+   - Added `--dns-result-order=ipv4first` to `Centralised Calendar/functions` `npm test` so dual-stack `localhost` (`::1` vs `127.0.0.1`) loopback STARTTLS tests in `mailer.test.js` pass reliably across OSes, and completed `test:emulator` lists across `Centralised Calendar/functions` and `Website/functions` to cover all Firestore rules and emulator integration suites.
+3. **GitHub Actions CI, CodeQL & Dependabot (`.github/workflows/ci.yml`, `.github/workflows/codeql.yml`, `.github/dependabot.yml`):**
+   - Added `.github/workflows/ci.yml` (Node 22, least-privilege `contents: read`, concurrency cancel-in-progress) running `hygiene-and-build`, `frontend-tests`, and `functions-and-emulator-tests` (Java 21 + Firebase Firestore Emulator) on every PR and `main` push—strictly CI-only with zero automatic production deployment.
+   - Added `.github/workflows/codeql.yml` (CodeQL JavaScript security scan) and `.github/dependabot.yml` (weekly grouped updates across all 4 npm directories + `github-actions`).
+
+Verification and status:
+- Local test verification across all 4 packages (rebased onto `origin/main` `15a7ea9`, including all Competition Management unit & SSR tests) passed with **0 failures**; integrated `npm --prefix Website run build`, `git check-ignore`, and `git diff --check` passed.
+- Zero application runtime source, RBAC permission catalogs, `firestore.rules`, or live Firebase Hosting/Cloud Functions deployments were changed. Next step: verify GitHub Actions checks on PR `#20`, merge PR `#20`, and proceed to Epic `#11` / PR 1 (`perf/foundation-and-dev-ergonomics`, closing `#1` & `#2`).
+
+## Security and architectural audit — 6 December 2026
+
+Completed a read-only security and architectural audit across `Website/`, `Centralised Calendar/`, `firestore.rules`, `firestore.indexes.json`, build/deployment configs, lockfiles and tracked technical documentation. Saved both the full technical Markdown report and formatted 17-page executive PDF report locally in `Project Documentation/2. Tech Docs/` (kept Git-ignored under `.gitignore` while findings remain unresolved). Zero application source, rule, dependency, configuration, database or cloud changes were made during the audit.
+
 ## Competition readability and shared Form Builder — 29 November 2026
 
 User reported unreadable module text and unclear navigation in the new Competition Management workspace, and asked to use the existing Form Builder throughout the app. Live browser inspection reproduced the defect in dark appearance: theme text became light while competition cards, input fields and rows remained hardcoded white. The Competition CSS now uses shared website appearance tokens for surfaces, text, borders, active tabs and controls; linked forms display as a compact list. No independent competition form editor remains in the interface.
