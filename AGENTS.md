@@ -2,6 +2,8 @@
 
 Read [MWA Web Project - Codex and Copilot Handover.md](<Project Documentation/2. Tech Docs/MWA Web Project - Codex and Copilot Handover.md>) before starting project work. This is the authoritative shared handover.
 
+Before enacting any new piece of work, always activate and follow the `grilling` (`/grill-me`) skill: look up codebase/repository facts first rather than asking factual questions, interview the user one decision at a time with a recommended answer until reaching shared understanding, and do not execute the plan until the user confirms shared understanding.
+
 After every code, configuration, rule, deployment, integration or documentation change, update that handover before the final response, including partial/blocked work. Maintain current state, affected files, decisions, actual verification, Git/deployment status and next steps. Never claim an unverified deployment succeeded. Record documentation-only work too. Keep credentials and personal data out. Include the handover in the same commit as related work when committing is authorised; do not create a duplicate per assistant. Honour user scope and existing approval requirements; this instruction does not itself authorise deployments, payments or messages.
 
 Use the canonical repository, not the archived website or scratch workspace. Keep shared permission catalogs, rules and frontend guards consistent. For Admin Team changes run the owner/read-only render checks; builds alone missed a previous runtime crash. See the handover for commands and details.

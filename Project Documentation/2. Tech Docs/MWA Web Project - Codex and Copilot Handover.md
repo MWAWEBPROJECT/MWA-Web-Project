@@ -3,23 +3,46 @@
 
 # MWA Web Project — Codex / Copilot handover
 
-## Pre-Epic #11 CI hotfix: SHA-256 pinned standalone `firebase-tools` & Dependabot minor/patch split (Issue #30) — 8 December 2026
+## Calendar REST `/v1/*` MWA CORS allowlist, route rate limiting, status parity & permanent `grilling` rule (Issue #31) — 8 December 2026
 
-Implemented pre-Epic `#11` `.github/` reliability hotfix (`#30`, part of Epic `#36`) on branch `ci/pin-firebase-tools-and-split-dependabot` off `main` (`86a924d`):
+Implemented Calendar Express REST API (`/v1/*`) transport-security hardening (`#31`, part of Epic `#36`, resolving CodeQL alerts `#1`–`#4`) and persisted the mandatory `grilling` (`/grill-me`) workflow rule on branch `security/calendar-rest-cors-and-rate-limiting` off `main` (`43b73a6`, verified zero file overlap with `wip/sanctuary-snapshot-2026-12-08`):
+
+1. **Permanent `grilling` (`/grill-me`) Pre-Execution Rule (`AGENTS.md`, `.github/copilot-instructions.md`, `~/.gemini/GEMINI.md`):**
+   - Added a standing rule in both repo instruction files (`AGENTS.md` and `.github/copilot-instructions.md`) and global `~/.gemini/GEMINI.md` requiring assistants to explore codebase/repository facts first, interview the user one decision at a time with recommended answers via the `grilling` (`/grill-me`) skill until reaching shared understanding, and obtain explicit confirmation before enacting any new piece of work.
+2. **Strict MWA Domain CORS Allowlist on `/v1/*` (`Centralised Calendar/functions/restSecurity.js`, `Centralised Calendar/functions/index.js` — CodeQL Alert `#1`):**
+   - Removed both `app.use(cors({ origin: true }))` and `cors: true` from `exports.api = onRequest({ secrets: [...] }, app)` so neither Express nor Cloud Functions v2 reflects arbitrary caller `Origin` headers.
+   - Restricted browser CORS headers strictly to explicit MWA web origins (`https://muhammadiwelfare.org.au`, `https://www.muhammadiwelfare.org.au`, `https://refreshed.muhammadiwelfare.org.au`, `https://eventscalendar.muhammadiwelfare.org.au`, `https://mwa-community-web.web.app`, `https://mwa-community-web.firebaseapp.com`, `https://project-7a4fb531-414f-4ade-88e.web.app`, `https://project-7a4fb531-414f-4ade-88e.firebaseapp.com`), emitting `Access-Control-Allow-Origin` from the matched internal constant literal (severing taint flow) and allowing `http://localhost:{5000,5173,5174}` / `http://127.0.0.1:{5000,5173,5174}` only when `FUNCTIONS_EMULATOR === 'true'`.
+   - Enforced `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `Vary: Origin`; returned `204` on allowlisted `OPTIONS` preflights and `403` on disallowed `OPTIONS` preflights or disallowed-`Origin` `POST`/`PATCH` mutations while permitting originless server-to-server callers.
+3. **Express Route Rate Limiting (`Centralised Calendar/functions/package.json`, `package-lock.json`, `index.js`, `restSecurity.js` — CodeQL Alerts `#2`–`#4`):**
+   - Added `express-rate-limit@^8.7.5` (`0` new vulnerabilities) with `app.set('trust proxy', 1)` (Cloud Run Google Front End hop) and bounded per-instance `MemoryStore` (zero Firestore read/write DoS amplification):
+     - Read tier (`60` req/min per IP): `GET /v1/events`, `GET /v1/availability`.
+     - Write/mutation tier (`15` req/min per IP): `POST /v1/events`, `PATCH /v1/events/:id/status`.
+4. **`PATCH /v1/events/:id/status` Parity, Documentation & Regression Tests (`restSecurity.js`, `restSecurity.test.js`, `Centralised Calendar/docs/API.md`):**
+   - Wrapped `PATCH /v1/events/:id/status` in `try/catch` with `HttpsError` status mapping (`409` on venue/audience availability policy conflict, `429` on `resource-exhausted`), passed `before.audience` directly to `findOverlaps`, cleared `hasConflict: false` and `conflictWith: []` when transitioning to `rejected` or `cancelled`, and ran `refreshConflictNeighborhood(...)` so neighboring bookings stay accurate (keeping outgoing email silent and updating `Centralised Calendar/docs/API.md` to match).
+   - Added `Centralised Calendar/functions/restSecurity.test.js` (5 focused unit & Express HTTP transport-security tests) and added `node --check restSecurity.js` to `Centralised Calendar/functions` `lint`.
+
+Verification and status:
+- Local `npm --prefix "Centralised Calendar/functions" run lint`, `npm --prefix "Centralised Calendar/functions" test` (**186 passed, 0 failed**, 34 emulator-only skipped, including all 5 new `restSecurity.test.js` suites), integrated `npm --prefix Website run build`, and `git diff --check` passed.
+- Zero live Firebase Hosting or Cloud Functions (`api`) deployments were executed in this change (Git/CI/CodeQL delivery only; live `functions:api` deployment remains pending explicit release approval). Opening PR against `main` (`Closes #31`) to verify all 5 CI + CodeQL checks pass green, squash-merge, and confirm CodeQL alerts `#1`–`#4` transition to closed/fixed.
+
+## Pre-Epic #11 CI hotfix: SHA-256 pinned standalone `firebase-tools` & Dependabot minor/patch split (Issue #30 / PR #37) — 8 December 2026
+
+Implemented and merged the pre-Epic `#11` `.github/` reliability hotfix via PR `#37` (`ci/pin-firebase-tools-and-split-dependabot` → `main` as squash commit `43b73a6`, closing `#30` under Epic `#36`):
 
 1. **Pinned, Cached & SHA-256-Verified Standalone Firebase CLI (`.github/workflows/ci.yml`):**
    - Removed the unlocked `npm install --global firebase-tools@^13.29.0` step in `functions-and-emulator-tests`, which caused transient npm registry `404` failures (`googleapis-common-9.4.0.tgz`, `google-auth-library-11.4.0.tgz`) on `main` push run `47952972819` and Dependabot PRs `#25`–`#27` and pulled deprecated transitive global packages.
    - Pinned `FIREBASE_TOOLS_VERSION: v15.38.1` and official GitHub Release asset digest `FIREBASE_TOOLS_SHA256: 46852e021161ae0207cd880c08b21cb312747522643b14fee4126b5810803428` (`firebase-tools-linux`).
    - Added `actions/cache@v4` caching for `~/.cache/firebase-tools` keyed by `firebase-tools-linux-${{ env.FIREBASE_TOOLS_VERSION }}-${{ env.FIREBASE_TOOLS_SHA256 }}` and keyed the Firestore Emulator JAR cache (`~/.cache/firebase/emulators`) to `firebase-firestore-emulator-${{ env.FIREBASE_TOOLS_VERSION }}`.
-   - Enforced `sha256sum --check --strict` verification on both fresh atomic temp-file downloads (`curl --retry 3 --retry-all-errors`) and `actions/cache` hits before marking executable, and exposed `~/.local/bin/firebase` on `$GITHUB_PATH` resolving leading `"node "` in `emulators:exec` commands to the absolute `actions/setup-node` Node 22 binary path (`type -P node`) so `@yao-pkg/pkg`'s internal `child_process` hook inside `firebase-tools-linux` never hijacks `node --test` into `pkg/prelude/bootstrap.js`.
+   - Enforced `sha256sum --check --strict` verification on both fresh atomic temp-file downloads (`curl --retry 3 --retry-all-errors`) and `actions/cache` hits before marking executable, exposed `~/.local/bin/firebase` on `$GITHUB_PATH` resolving leading `"node "` in `emulators:exec` commands to the absolute `actions/setup-node` Node 22 binary path (`type -P node`) so `@yao-pkg/pkg`'s internal `child_process` hook inside `firebase-tools-linux` never hijacks `node --test` into `pkg/prelude/bootstrap.js`, and invoked `Website/functions` `scripts['test:emulator']` directly from `Website/functions` instead of via a nested `npm` subshell inside `firebase-tools-linux`.
 2. **Dependabot `minor`/`patch` vs `major` Group Split (`.github/dependabot.yml`):**
    - Retained the 5 existing ecosystem directory entries (`github-actions` `/`, `npm` `/Website`, `/Website/functions`, `/Centralised Calendar`, `/Centralised Calendar/functions`) and group names (`actions`, `website-deps`, `website-functions-deps`, `calendar-deps`, `calendar-functions-deps`) while restricting every group to `update-types: ["minor", "patch"]` so breaking `major` upgrades open isolated per-dependency PRs.
    - Set `open-pull-requests-limit: 10` on each entry so pending individual `major` PRs cannot hit Dependabot's default 5-PR cap and starve weekly `minor`/`patch` maintenance PRs.
-   - Left existing open Dependabot PRs `#25`–`#29` untouched/unmerged pending post-Epic-`#15` triage in `#33`.
+   - Left existing open Dependabot PRs `#25`–`#29` untouched/unmerged pending post-Epic-`#15` triage in `#33` (note: merging `.github/dependabot.yml` to `main` automatically queued GitHub's background Dependabot re-evaluation jobs).
 
 Verification and status:
-- Local diff review across `.github/workflows/ci.yml` and `.github/dependabot.yml` plus `git diff --check` passed; zero `package.json`, lockfile, application runtime, RBAC catalog, `firestore.rules`, or live Firebase Hosting/Cloud Functions changes were made.
-- Opening PR against `main` (`Closes #30`) to verify all 5 GitHub Actions + CodeQL checks (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests`, `CodeQL (JavaScript)`, `CodeQL`) and squash-merge into `main` ahead of Epic `#11`.
+- All 5 GitHub Actions checks passed green on PR `#37` (`Hygiene & Production Build` run `47968691475`, `Frontend Unit & SSR Render Tests` run `47968691475`, `Cloud Functions & Firestore Emulator Tests` run `47968691475`, `CodeQL (JavaScript)` run `47968690734`, and `CodeQL`).
+- PR `#37` squash-merged into `main` as `43b73a6` (closing `#30`), and the subsequent `main` push CI run (`47969024892`) passed all 3 CI jobs green — verifying cache-hit restoration and `sha256sum --check --strict` verification for both `~/.cache/firebase-tools/firebase-tools-linux` and `~/.cache/firebase/emulators` (`cloud-firestore-emulator-v1.22.0.jar`).
+- Zero `package.json`, lockfile, application runtime, RBAC catalog, `firestore.rules`, or live Firebase Hosting/Cloud Functions changes were made. Local checkout is on `main` (`43b73a6`) with only this post-merge handover verification note updated locally (to be included in the next authorized PR commit). Next step (awaiting explicit user go-ahead): proceed sequentially through Sanctuary rollout Epics `#11`–`#15` (`#1`–`#10`).
 
 ## DevOps CI pipeline, 4-package test wiring, and repository governance (Epic #19 / PR #20) — 8 December 2026
 
