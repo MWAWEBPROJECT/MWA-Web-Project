@@ -204,9 +204,11 @@ jobs:
         run: npm --prefix "Centralised Calendar/functions" run test:emulator
 
       - name: Website Firestore Rules & Emulator suites
+        working-directory: Website/functions
         run: |
+          TEST_CMD="$(node -p "require('./package.json').scripts['test:emulator']")"
           firebase emulators:exec \
-            --config "Centralised Calendar/firebase.json" \
+            --config "../../Centralised Calendar/firebase.json" \
             --only firestore \
             --project demo-mwa \
-            "npm --prefix Website/functions run test:emulator"
+            "$TEST_CMD"
