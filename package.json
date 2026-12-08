@@ -1,0 +1,18 @@
+{
+  "name": "mwa-web-project",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Root workspace bootstrap and CI/dev orchestration for MWA Website and Centralised Calendar.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup-env": "node scripts/setup-env.mjs",
+    "setup-env:local": "node scripts/setup-env.mjs --env=local",
+    "setup-env:test": "node scripts/setup-env.mjs --env=test",
+    "setup-env:prod": "node scripts/setup-env.mjs --env=prod",
+    "build": "npm --prefix Website run build",
+    "lint": "node --check scripts/setup-env.mjs && npm --prefix Website run lint && npm --prefix \"Centralised Calendar\" run lint && npm --prefix Website/functions run check && npm --prefix \"Centralised Calendar/functions\" run lint",
+    "test": "node --test scripts/setup-env.test.mjs && npm --prefix Website test && npm --prefix \"Centralised Calendar\" test && npm --prefix Website/functions test && npm --prefix \"Centralised Calendar/functions\" test"
+  }
+}

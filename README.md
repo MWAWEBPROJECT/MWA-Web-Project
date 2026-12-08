@@ -19,9 +19,12 @@ Member Login, membership workflows and Stripe donations remain pending integrati
 
 ## Local development and publishing
 
-Use Node.js 22 with dependencies installed for the same processor architecture as Node. Windows ARM users should keep their Node and installed native build-tool architectures consistent.
+Use Node.js 22 (`.nvmrc` pins `22`) with dependencies installed for the same processor architecture as Node, plus Java 21+ if running local Firebase Firestore/Auth emulators. Windows ARM users should keep their Node and installed native build-tool architectures consistent.
 
-Install dependencies in both folders with `npm ci`. Copy `Website/.env.example` to `Website/.env.local` and `Centralised Calendar/.env.example` to `Centralised Calendar/.env`, using the Firebase web configuration for project `project-7a4fb531-414f-4ade-88e`. Environment files are deliberately excluded from Git.
+Run `npm run setup-env` from the repository root (or from `Website/` or `Centralised Calendar/`):
+- `npm run setup-env` (`--env=local`, interactive default): verifies Node/Java toolchains, installs any missing `node_modules` across all 4 packages, installs/verifies the SHA-256-pinned standalone `firebase` CLI (`~/.local/bin`) if missing on `PATH`, and automatically populates git-ignored `Website/.env.local` and `Centralised Calendar/.env.local` (including `VITE_FIREBASE_APPCHECK_SITE_KEY`) for the canonical `central-cal` Web App in project `project-7a4fb531-414f-4ade-88e` using your `firebase login` session (logging redacted metadata only).
+- `npm run setup-env -- --env=test` (default when `CI=true`): non-interactive CI/emulator bootstrap that falls back to safe synthetic `demo-mwa` `.env.local` values when no cloud credentials are injected.
+- `npm run setup-env -- --env=prod`: fail-closed production gate (automatically run before `npm --prefix Website run deploy`) ensuring real `VITE_FIREBASE_*` and `VITE_FIREBASE_APPCHECK_SITE_KEY` values are configured before building Hosting bundles. Environment files remain strictly excluded from Git.
 
 From Website, `npm run dev` starts the website. `npm run build` builds the website, its embedded calendar; legacy calendar hosting is a redirect. `npm run deploy` publishes only the two hosting targets. For CMS deployments, first run `npm --prefix functions ci`, then `firebase deploy --only functions:mwa-website --project project-7a4fb531-414f-4ade-88e`. Existing booking backend deployments remain separate; do not run an unrestricted Firebase deploy.
 

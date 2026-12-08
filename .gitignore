@@ -1,6 +1,10 @@
 /*
 !/.gitignore
+!/.nvmrc
+!/package.json
 !/README.md
+!/scripts/
+!/scripts/**
 !/Centralised Calendar/
 !/Website/
 
