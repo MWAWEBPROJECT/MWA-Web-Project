@@ -124,11 +124,33 @@ test('Community Connect choice and consent render safely with accessible labels'
 test('rich introductions render bold text while escaping markup and expose an accessible editor',()=>{
  const runs=[{text:'Welcome ',bold:false},{text:'everyone',bold:true},{text:' <script>alert(1)</script>',bold:false}];
  const html=renderToStaticMarkup(React.createElement(RegistrationIntroduction,{description:'Welcome everyone',descriptionRuns:runs}));
- assert.match(html,/<strong>everyone<\/strong>/);assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);assert.doesNotMatch(html,/<script>/);
+ assert.match(html,/<strong>everyone<\/strong>/);assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);assert.doesNotMatch(html,/<script\b/i);
  const editor=renderToStaticMarkup(React.createElement(RegistrationIntroductionEditor,{description:'Welcome everyone',descriptionRuns:runs,onChange:()=>{}}));
  assert.match(editor,/aria-label="Introduction"/);assert.match(editor,/role="textbox"/);assert.match(editor,/>Bold</);assert.match(editor,/<strong>everyone<\/strong>/);
  const legacy=renderToStaticMarkup(React.createElement(RegistrationIntroduction,{description:'Legacy <b>text</b>'}));
  assert.match(legacy,/Legacy &lt;b&gt;text&lt;\/b&gt;/);assert.doesNotMatch(legacy,/<b>/);
+});
+test('RegistrationPoster enforces strict raster MIME and base64 allowlists for uploaded previews',async()=>{
+ const pngHtml=renderToStaticMarkup(React.createElement(RegistrationPoster,{form:{id:'form-1',title:'Community Event'},upload:{type:'image/png',data:'iVBORw0KGgo='}}));
+ assert.match(pngHtml,/src="data:image\/png;base64,iVBORw0KGgo="/);
+ for(const bad of [
+  {type:'image/svg+xml',data:'PHN2Zy8+'},
+  {type:'text/html',data:'PHNjcmlwdD4='},
+  {type:'image/png',data:'" onerror="alert(1)'},
+  {type:'image/jpeg',data:''},
+ ]){
+  const rejected=renderToStaticMarkup(React.createElement(RegistrationPoster,{form:{id:'form-1',title:'Community Event'},upload:bad}));
+  assert.doesNotMatch(rejected,/<img\b/i);
+ }
+ const {safePhotoUrl,validPhoto}=await import('./cms-media.js');
+ assert.equal(safePhotoUrl('https://refreshed.muhammadiwelfare.org.au/images/mwa-centre.jpg'),'https://refreshed.muhammadiwelfare.org.au/images/mwa-centre.jpg');
+ assert.equal(safePhotoUrl('/images/mwa-logo.png'),'/images/mwa-logo.png');
+ assert.equal(safePhotoUrl('/api/site-images/12345678-1234-1234-1234-1234567890ab'),'/api/site-images/12345678-1234-1234-1234-1234567890ab');
+ assert.equal(validPhoto(''),true);
+ for(const unsafe of ['javascript:alert(1)','data:image/svg+xml;base64,PHN2Zy8+','http://example.com/a.jpg','https://user:pass@example.com/a.jpg','/images/../secret.png','/images/a.png\r\nX']){
+  assert.equal(safePhotoUrl(unsafe),'');
+  assert.equal(validPhoto(unsafe),false);
+ }
 });
 test('event coverage render calls zero a count of indexed responses, not no registrations',()=>{
  const html=renderToStaticMarkup(React.createElement(EventCoverageTable,{events:[{id:'private-id',title:'Private event',startAt:'2026-10-01T00:00:00Z',status:'confirmed',indexedForms:0,indexedResponses:0,coverageStatus:'incomplete'}],coverage:{label:'Coverage incomplete',reason:'Source responses have not been comprehensively reconciled.',indexScanTruncated:false},showIds:false}));

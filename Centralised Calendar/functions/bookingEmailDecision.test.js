@@ -11,7 +11,7 @@ function setup({conflicts=[],status='pending'}={}){
 }
 const request=decision=>({auth:{canBook:true},data:{eventId:'booking123',decision,expectedUpdatedAt:updated}});
 test('no-conflict email has approve/reject; conflict email has no approval link',()=>{
- const clear=notify.submissionAdmin(booking,null,[]);assert.match(clear.html,/decision=approve/);assert.match(clear.html,/decision=reject/);assert.match(clear.html,/refreshed.muhammadiwelfare.org.au/);
+ const clear=notify.submissionAdmin(booking,null,[]);assert.match(clear.html,/decision=approve/);assert.match(clear.html,/decision=reject/);assert.match(clear.html,/refreshed\.muhammadiwelfare\.org\.au/);
  const conflict=notify.submissionAdmin({...booking,hasConflict:true},null,[]);assert.doesNotMatch(conflict.html,/decision=approve/);assert.match(conflict.html,/aria-disabled="true"/);assert.match(conflict.html,/decision=reject/);assert.match(conflict.text,/conflict/);
  assert.doesNotMatch(notify.submissionRequester(booking,null).html,/decision=approve|decision=reject/);
 });

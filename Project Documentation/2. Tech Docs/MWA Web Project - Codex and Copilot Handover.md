@@ -3,6 +3,52 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## CodeQL Website HTML/DOM sanitization & regex remediation (Issue #32) — 9 December 2026 (00:02 AEDT)
+
+User-approved after a `/grill-me` session on branch `security/codeql-sanitization-and-regex-fixes` (from `main` `7032d5b`). Decisions: zero-dependency iterative HTML-to-plain-text sanitizer in `enquiries-core.js` stripping `<script>`/`<style>`/comments/tags until fixed point plus stray `<`/`>` removal and non-tag entity decoding only; strict raster MIME (`image/png`, `image/jpeg`, `image/webp`) + base64 allowlist in `RegistrationPoster.jsx` and normalized `safePhotoUrl()` helper in `cms-media.js` used at both `index.html` CMS preview sinks; tightened regex assertions and regression tests across all 6 alerts (`#5`–`#10`); push and open PR closing `#32` with zero live Firebase Hosting or Cloud Functions deployments yet.
+
+**Affected files:**
+- **Alert `#10` (`js/incomplete-multi-character-sanitization`):**
+  - `Website/functions/enquiries-core.js`: Replaced single-pass regex tag stripping + `&lt;`/`&gt;` unescaping in `mailText()` with `stripHtmlBlock()` + fixed-point `htmlToPlainText()` (iteratively removes HTML comments, `<script>`/`<style>` blocks including unclosed blocks, converts `<br>`/`</p>`/`</div>` to newlines, strips `<[^>]*>`, strips stray `[<>]`, and decodes only `&nbsp;`, `&quot;`, `&#39;`, `&amp;` without reintroducing raw `<`/`>`).
+  - `Website/functions/enquiries.test.js`: Added regression test covering nested `<scr<script>...</script>ipt>`, `<style>`, comments, unclosed `<script>`, and entity-encoded `&lt;script&gt;`.
+- **Alerts `#5`, `#6`, `#7` (`js/xss-through-dom`):**
+  - `Website/website/RegistrationPoster.jsx`: Added `safePosterSrc()` enforcing a frozen raster MIME allowlist (`image/png`, `image/jpeg`, `image/webp`), strict base64 validation (`^[A-Za-z0-9+/]+=*$`), `blob:` prefix check for admin previews, and `encodeURIComponent` + ID validation for public poster URLs (rejecting `image/svg+xml` and invalid data).
+  - `Website/website/cms-media.js`: Added `safePhotoUrl()` (exposed on `window.mwaSafePhotoUrl`) returning normalized `https:` URLs (no credentials) or validated `/images/`, `/assets/`, `/api/site-images/<uuid>` paths, guarded browser globals for direct Node unit testing, and routed `window.mwaApplyPhotos` through `safePhotoUrl()`.
+  - `Website/website/index.html`: Replaced direct `preview.src = input.value` assignments (lines 200 & 202) with `applyPreview()` validating through `window.mwaSafePhotoUrl` + `new URL(..., location.origin)` protocol/path checks and hiding/removing `src` when invalid.
+- **Alerts `#8`, `#9` (`js/incomplete-hostname-regexp`, `js/bad-tag-filter`) & Frontend Regression Tests:**
+  - `Centralised Calendar/functions/bookingEmailDecision.test.js`: Escaped literal dots in `/refreshed\.muhammadiwelfare\.org\.au/`.
+  - `Website/website/registrations-render.test.mjs`: Updated `<script>` negative assertion to case-insensitive `/<script\b/i` and added regression tests for `RegistrationPoster` raster/base64 allowlists and `cms-media.js` `safePhotoUrl()`/`validPhoto()`.
+
+**Verification:**
+- `npm --prefix Website test`: **84 tests, 82 passed, 0 failed** (2 emulator-only skipped), including the new `RegistrationPoster`/`safePhotoUrl` regression test and Admin Team owner/read-only render checks.
+- `npm --prefix Website/functions test`: **247 tests, 217 passed, 0 failed** (30 emulator-only skipped), including the new `enquiries.test.js` HTML sanitization regression test.
+- `npm --prefix "Centralised Calendar/functions" test`: **220 tests, 186 passed, 0 failed** (34 emulator-only skipped), including `bookingEmailDecision.test.js`.
+- `npm --prefix Website run lint`, `npm --prefix "Centralised Calendar/functions" run lint`, and `node --check` on all modified JS files: passed (`0` errors).
+- `npm --prefix Website run build` (Website + embedded Calendar): passed (`index-*.js` `65.16 kB` / `22.99 kB` gzip).
+- `git diff --check`: clean (`0` errors).
+- **Not deployed:** Zero live Firebase Hosting, Cloud Functions, Firestore rules, or Auth deployments executed.
+- **Git & PR status:** Pushing `security/codeql-sanitization-and-regex-fixes` and opening PR closing `#32` (for CI + CodeQL verification of alerts `#5`–`#10`). Next: verify CI & CodeQL green on the PR, then merge on user approval and proceed to next `P1` (`#4`, `#33`, or `#21`).
+
+## Sanctuary UI/UX, typography & Audio issues parked On Hold per owner direction; active security/quality queue unblocked — 8 December 2026 (23:35 AEDT)
+
+User-approved after a `/grill-me` session implementing the repository owner's direction to **keep the live website's look and feel as it currently is on `refreshed.muhammadiwelfare.org.au`** while proceeding with all non-visual code quality, security hardening, dependency/supply-chain, test isolation, and CSS/architecture tech-debt issues:
+
+1. **GitHub On-Hold Governance Created (`MWAWEBPROJECT/MWA-Web-Project`):**
+   - Created repository label `status:on-hold` (`#6e7781` — *"Parked by owner decision - do not pick up until reactivated"*) and open milestone **`On Hold (Owner Parked)`** (Milestone `#1`).
+2. **10 Sanctuary UI/UX, Typography, SPA View Transitions & Audio Issues Parked (`[ON HOLD]`):**
+   - Prefixed titles with `[ON HOLD]`, applied label `status:on-hold` and milestone `On Hold (Owner Parked)`, and posted an explicit 8 Dec 2026 owner-decision comment on all **10** visual/audio tickets (kept `OPEN` so they remain distinct from permanently discarded `Closed — not planned` items like `#10`/`#15`):
+     - **Typography / Visual Refresh:** `#3` (`Philosopher` + `Montserrat` + `Amiri` font swap) and Epic `#12`.
+     - **Sanctuary Layout & SPA Transitions:** `#5` (SPA View Transitions router), `#6` (Architectural Bento header, Hero lattice, Today dashboard, pointed-arch calligraphy cards), `#43` (mobile/tablet pinned Sanctuary Bento tools & Audio control), and Epic `#13`.
+     - **Sanctuary Audio & SFX:** `#7` (Web Audio UI micro-SFX), `#8` (`/api/audio-schedule` Jafari prayer-window recitation scheduler), `#9` (persistent Sanctuary Audio Player & CMS `Audio & Duas` tab), and Epic `#14`.
+3. **9 Active Open Issues Cleaned Up & Unblocked (`0` `status:on-hold`):**
+   - **`#4` (`priority:p1-short-term` added):** Scoped strictly to non-visual FOUC (`<head>` links for existing active stylesheets only, omitting `sanctuary-craft.css`), `/images/mwa-logo.png` favicon, iOS `<16px` modal input auto-zoom prevention, and `360px`/`110%` horizontal overflow fixes (omitting `--mwa-player-offset`), preserving 100% of the live site's visual appearance.
+   - **Epic `#36` (`#32`, `#33`, `#34`, `#35`):** Updated sequencing from *"after Epics `#11`–`#15`"* to **Unblocked now** (`main` @ `7032d5b`).
+   - **Epic `#24` (`#21`, `#22`, `#23`):** Updated `#21`'s baseline audit to the `23` active stylesheets on `main` (`154` hardcoded `#hex` lines, excluding parked `sanctuary-*.css`) with an explicit zero-visual-change constraint preserving the live website's look and feel.
+4. **Local Snapshot & Git/Deployment Status:**
+   - Left local-only backup branch `wip/sanctuary-snapshot-2026-12-08`, tag `backup/pre-pr-split-2026-12-08`, and worktree `D:\Projects\mwa-preview-build` untouched on disk (never pushed) in case the owner reactivates Sanctuary UI/Audio later; all active work proceeds strictly from `main` (`7032d5b`) in `d:\Projects\MWA-Web-Project`.
+   - Zero application source, configuration, `firestore.rules`, or live Firebase/Cloudflare deployments were changed. Local checkout remains on `main` (`7032d5b`) with only this handover note updated locally (to be included in the next authorized PR commit).
+   - **Next active priority queue (`P1` first):** **`#32`** (remediate remaining 6 CodeQL alerts `#5`–`#10`) → **`#33`** (Dependabot `#38`/`#39` + major triage, declare `esbuild`, fix `npm audit`, migrate `xlsx` tarball to `exceljs`) → **`#4`** (non-visual `<head>` CSS FOUC, favicon & iOS `<16px` zoom hardening) → **`#21`** (semantic CSS variables & dead `.hub` inline CSS cleanup with zero visual change), followed by `P2`/`P3` (`#34`, `#35`, `#22`, `#23`).
+
 ## Epic #11 Foundation: Env-resilient Firebase guards, 90% entry JS reduction & single-command dev (Issues #1, #2) — 8 December 2026 (21:15 AEDT)
 
 User-approved after a `/grill-me` session on branch `perf/foundation-and-dev-ergonomics` (from `main` `5a594cb`). Decisions: keep Epic `#11` strictly isolated to `#1` and `#2` (no SPA router, audio player, CSS link restructuring, or palette changes — `appearance-defaults.json` retains `customPrimary: "#176446"`); fix `phoneBookingAuth.test.js` default mock `firebaseConfig.apiKey` and add a dedicated unconfigured-Firebase guard test; preserve `main`'s `testDonors` display in `NiazPublicSponsors.jsx`; push and open a PR closing `#1`, `#2`, and `#11` with no live Hosting or preview deployment yet.
@@ -33,7 +79,7 @@ User-approved after a `/grill-me` session on branch `perf/foundation-and-dev-erg
 - `vite dev` local probe (`127.0.0.1:5174`): `GET /` returned `200` with `/images/mwa-logo.png` and zero inline base64 official logo; `GET /images/mwa-logo.png` returned `200` (`135,406` bytes); `GET /calendar/` and `GET /calendar-app/` returned `200` (`text/html; charset=utf-8` with `#root`); entry modules (`firebase-bridge.jsx`, `AdminBackButton.jsx`, `SharedDateCalendar.jsx`) contained `0` `lucide-react` imports.
 - `git diff --check`: clean (`0` errors).
 - **Not deployed:** Zero live Firebase Hosting, Cloud Functions, Firestore rules, Auth, or Cloudflare preview deployments were executed.
-- **Git & PR status:** Committed on `perf/foundation-and-dev-ergonomics` (carrying the prior local handover updates), pushed to `origin`, and opened PR to `main` (`Closes #1`, `Closes #2`, `Closes #11`). Next: wait for GitHub Actions CI + CodeQL checks on the PR before merging, then proceed to Epic `#12` on user go-ahead.
+- **Git & PR status:** All 5 GitHub Actions checks passed green on PR `#44` (`Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `48038254025`, `CodeQL (JavaScript)` run `48038253963`, and `CodeQL`). PR `#44` squash-merged into `main` as `7032d5b` (closing `#1`, `#2`, and `#11`), remote/local `perf/foundation-and-dev-ergonomics` deleted, and `main` push CI (`48044862086`) + CodeQL (`48044862053`) triggered. Local checkout is on `main` (`7032d5b`) with only this post-merge handover verification note updated locally (to be included in the next authorized PR commit). Next: proceed to Epic `#12` on user go-ahead.
 
 ## Sanctuary preview mobile/tablet pinned header tools & App Check console fix (Issue #43) — 8 December 2026 (20:10 AEDT)
 
