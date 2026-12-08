@@ -130,22 +130,45 @@ jobs:
       - name: Install & verify standalone Firebase CLI (SHA-256)
         run: |
           set -euo pipefail
-          CLI_DIR="$HOME/.cache/firebase-tools"
-          CLI_BIN="$CLI_DIR/firebase"
-          mkdir -p "$CLI_DIR"
-          if [ ! -f "$CLI_BIN" ] || ! printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_BIN" | sha256sum --check --strict --status; then
+          CLI_CACHE_DIR="$HOME/.cache/firebase-tools"
+          CLI_RAW_BIN="$CLI_CACHE_DIR/firebase-tools-linux"
+          CLI_WRAPPER_DIR="$HOME/.local/bin"
+          CLI_WRAPPER="$CLI_WRAPPER_DIR/firebase"
+          mkdir -p "$CLI_CACHE_DIR" "$CLI_WRAPPER_DIR"
+          if [ ! -f "$CLI_RAW_BIN" ] || ! printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_RAW_BIN" | sha256sum --check --strict --status; then
             echo "Downloading standalone firebase-tools ${FIREBASE_TOOLS_VERSION}..."
             curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
               "https://github.com/firebase/firebase-tools/releases/download/${FIREBASE_TOOLS_VERSION}/firebase-tools-linux" \
-              --output "${CLI_BIN}.tmp"
-            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "${CLI_BIN}.tmp" | sha256sum --check --strict
-            mv "${CLI_BIN}.tmp" "$CLI_BIN"
+              --output "${CLI_RAW_BIN}.tmp"
+            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "${CLI_RAW_BIN}.tmp" | sha256sum --check --strict
+            mv "${CLI_RAW_BIN}.tmp" "$CLI_RAW_BIN"
           else
-            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_BIN" | sha256sum --check --strict
+            printf '%s  %s\n' "$FIREBASE_TOOLS_SHA256" "$CLI_RAW_BIN" | sha256sum --check --strict
           fi
-          chmod +x "$CLI_BIN"
-          echo "$CLI_DIR" >> "$GITHUB_PATH"
-          "$CLI_BIN" --version
+          chmod +x "$CLI_RAW_BIN"
+          # Standalone firebase-tools-linux is packaged with @yao-pkg/pkg, whose child_process.spawn
+          # hook intercepts emulators:exec commands starting literally with "node " and redirects them
+          # into pkg's internal runtime (which fails on Node's --test flag). Prefixing "env " ensures
+          # emulators:exec delegates to the setup-node Node 22 binary on PATH.
+          cat <<'EOF' > "$CLI_WRAPPER"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "${1:-}" == "emulators:exec" ]]; then
+            ARGS=()
+            for arg in "$@"; do
+              if [[ "$arg" == node\ * ]]; then
+                ARGS+=("env $arg")
+              else
+                ARGS+=("$arg")
+              fi
+            done
+            exec "$HOME/.cache/firebase-tools/firebase-tools-linux" "${ARGS[@]}"
+          fi
+          exec "$HOME/.cache/firebase-tools/firebase-tools-linux" "$@"
+          EOF
+          chmod +x "$CLI_WRAPPER"
+          echo "$CLI_WRAPPER_DIR" >> "$GITHUB_PATH"
+          "$CLI_WRAPPER" --version
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
