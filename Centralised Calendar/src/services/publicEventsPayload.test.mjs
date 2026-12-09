@@ -4,6 +4,7 @@ import { publicEventsPayload } from './publicEventsPayload.mjs';
 
 test('publicEventsPayload omits undefined and null fields so Firebase callable does not serialize nulls', () => {
   assert.deepEqual(publicEventsPayload(), {});
+  assert.deepEqual(publicEventsPayload(null), {});
   assert.deepEqual(publicEventsPayload({ from: undefined, to: undefined, cursor: null }), {});
   assert.equal(Object.hasOwn(publicEventsPayload({ from: undefined, to: undefined, cursor: null }), 'from'), false);
   assert.equal(Object.hasOwn(publicEventsPayload({ from: undefined, to: undefined, cursor: null }), 'to'), false);

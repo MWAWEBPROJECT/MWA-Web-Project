@@ -49,7 +49,8 @@ export async function updateBooking(eventId, patch) {
 }
 
 /** Public, read-only, sanitized events for the public calendar (no auth). */
-export async function fetchPublicEvents({ from, to } = {}) {
+export async function fetchPublicEvents(params = {}) {
+  const { from, to } = params || {};
   if (!functions) return [];
   const fn = httpsCallable(functions, 'getPublicEvents');
   const events = [];

@@ -1,4 +1,5 @@
-export function publicEventsPayload({ from, to, cursor } = {}) {
+export function publicEventsPayload(params = {}) {
+  const { from, to, cursor } = params || {};
   const payload = {};
   if (from != null) payload.from = from;
   if (to != null) payload.to = to;
