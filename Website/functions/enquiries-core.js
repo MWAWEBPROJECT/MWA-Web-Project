@@ -1,5 +1,6 @@
 const crypto=require('node:crypto');
-const OWNER='admin@muhammadiwelfare.org.au',INFO='info@muhammadiwelfare.org.au',SITE='https://mwa-community-web.web.app';
+const OWNER='admin@muhammadiwelfare.org.au',DEFAULT_MAILBOX='admin@muhammadiwelfare.org.au',INFO='info@muhammadiwelfare.org.au',SITE='https://mwa-community-web.web.app';
+function mailboxAddress(){const configured=String(process.env.MWA_MAILBOX_ADDRESS||'').trim().toLowerCase();return /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(configured)?configured:DEFAULT_MAILBOX;}
 const STATES=['new','in_progress','awaiting_visitor','resolved','spam'];
 const TOPICS=['General enquiry','Community feedback','Volunteering','Membership','Tutoring'];
 const hash=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -44,12 +45,13 @@ function hasTrustedAlignedDmarc(payload,address){
  const aligned=dmarc?.match(/\bheader\.from=([a-z0-9.-]+)\b/i)?.[1]?.toLowerCase();
  return !!aligned&&aligned===address.split('@')[1];
 }
-function inboundDecision(thread,message){const p=message.payload||{},from=sender(header(p,'From'));if(from===OWNER||message.labelIds?.includes('SENT')||message.labelIds?.includes('DRAFT'))return 'ignore';if(header(p,'Auto-Submitted')&&header(p,'Auto-Submitted').toLowerCase()!=='no')return 'ignore';if(/bulk|list|junk/i.test(header(p,'Precedence')))return 'ignore';if(from!==thread.email||!hasTrustedAlignedDmarc(p,from))return 'review';if(thread.status==='spam')return 'suppressed';return 'accept';}
+function inboundDecision(thread,message){const p=message.payload||{},from=sender(header(p,'From'));if(from===mailboxAddress()||from===OWNER||message.labelIds?.includes('SENT')||message.labelIds?.includes('DRAFT'))return 'ignore';if(header(p,'Auto-Submitted')&&header(p,'Auto-Submitted').toLowerCase()!=='no')return 'ignore';if(/bulk|list|junk/i.test(header(p,'Precedence')))return 'ignore';if(from!==thread.email||!hasTrustedAlignedDmarc(p,from))return 'review';if(thread.status==='spam')return 'suppressed';return 'accept';}
 function rfcId(jobId){return `<mwa-enquiry-${hash(jobId).slice(0,40)}@muhammadiwelfare.org.au>`;}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function rawEmail({to,subject,body,messageId,inReplyTo,references,buttonUrl}){
+function rawEmail({to,subject,body,messageId,inReplyTo,references,buttonUrl,from}){
  const safe=s=>String(s||'').replace(/[\r\n]/g,'');
- const lines=[`From: Muhammadi Welfare Association <${OWNER}>`,`To: ${email(to)}`,`Reply-To: ${OWNER}`,`Subject: =?UTF-8?B?${Buffer.from(safe(subject)).toString('base64')}?=`,`Message-ID: ${safe(messageId)}`,'MIME-Version: 1.0'];
+ const senderAddress=from?email(from):mailboxAddress();
+ const lines=[`From: Muhammadi Welfare Association <${senderAddress}>`,`To: ${email(to)}`,`Reply-To: ${senderAddress}`,`Subject: =?UTF-8?B?${Buffer.from(safe(subject)).toString('base64')}?=`,`Message-ID: ${safe(messageId)}`,'MIME-Version: 1.0'];
  if(inReplyTo)lines.push('In-Reply-To: '+safe(inReplyTo));if(references)lines.push('References: '+safe(references));
  const encode=value=>(Buffer.from(value).toString('base64').match(/.{1,76}/g)||[]).join('\r\n');let content;
  if(buttonUrl&&buttonUrl.startsWith(SITE+'/enquiries/?thread=')){const boundary='mwa_'+hash(messageId).slice(0,24);lines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);const html=`<html><body style="font-family:Arial,sans-serif;color:#173b30;padding:24px"><h2>Muhammadi Welfare Association</h2><div style="white-space:pre-wrap">${escapeHtml(body)}</div><p><a style="background:#173b30;color:white;padding:14px 22px;display:inline-block;border-radius:8px;text-decoration:none" href="${escapeHtml(buttonUrl)}">Open enquiry &amp; respond</a></p><p>Approved Admin Team sign-in required.</p></body></html>`;content=`--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encode(body)}\r\n--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encode(html)}\r\n--${boundary}--`;}else{lines.push('Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64');content=encode(body);}
@@ -57,4 +59,4 @@ function rawEmail({to,subject,body,messageId,inReplyTo,references,buttonUrl}){
 }
 function audit(db,tx,actor,id,action,note='',diff=null){tx.set(db.collection('auditLog').doc(),{module:'enquiries',entityType:'enquiry',entityId:id,action,userId:actor?.uid||null,userEmail:actor?.email||null,note,diff,timestamp:new Date().toISOString()});}
 function notifyJob(thread,id,reason){return {threadId:id,kind:'notification',buttonUrl:SITE+'/enquiries/?thread='+id,to:INFO,subject:`${reason}: ${thread.reference}`,body:`${reason}\n\nReference: ${thread.reference}\nFrom: ${thread.name} <${thread.email}>\nTopic: ${thread.topic}\n\nOpen enquiry and respond (approved admin sign-in required):\n${SITE}/enquiries/?thread=${id}\n\nPlease respond from the dashboard.`,status:'queued',attempts:0,nextAttemptAt:new Date().toISOString(),createdAt:new Date().toISOString()};}
-module.exports={OWNER,INFO,SITE,STATES,TOPICS,hash,fault,text,email,submission,messageInput,headers,header,sender,mailText,hasTrustedAlignedDmarc,inboundDecision,rfcId,rawEmail,audit,notifyJob};
+module.exports={OWNER,DEFAULT_MAILBOX,mailboxAddress,INFO,SITE,STATES,TOPICS,hash,fault,text,email,submission,messageInput,headers,header,sender,mailText,hasTrustedAlignedDmarc,inboundDecision,rfcId,rawEmail,audit,notifyJob};

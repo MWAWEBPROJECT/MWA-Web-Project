@@ -3,6 +3,54 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## Gmail OAuth Secret Manager migration, dedicated service mailbox & legacy SMTP removal (Issue #50 / Epic #63) — 9 December 2026 (21:48 AEDT)
+
+User-approved after a `/grill-me` session on branch `security/gmail-oauth-secret-manager` (from `main` `f234afb`). Decisions: move Gmail OAuth credentials (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`) to Google Cloud Secret Manager via `defineSecret` bound strictly to mail-sending/syncing workers (never `websiteCmsApi` or `donationSandboxApi`); decouple the mail sender via `MWA_MAILBOX_ADDRESS` env var while keeping `DEFAULT_MAILBOX` on the existing working `admin@muhammadiwelfare.org.au` address for zero-downtime migration (with future cutover to a dedicated `enquiries@` service mailbox tracked in follow-up Issue `#65` under Epic `#63`); keep short-lived access tokens strictly in-memory per Cloud Function instance (zero OAuth tokens or secrets read from or written to Firestore); retire in-app OAuth JSON upload/callback (`410 Gone`) and make `EnquiriesPage.jsx` Mailbox tab read-only status + owner Retry action; perform full legacy SMTP cleanup in `Centralised Calendar/functions/`; update docs & tests and open PR `#64` closing `#50` with zero live Firebase deployments yet.
+
+**Affected files:**
+- **Website Functions & Secret Bindings:**
+  - `Website/functions/enquiries-core.js`: Added `DEFAULT_MAILBOX` (`admin@muhammadiwelfare.org.au` for zero-downtime migration) and `mailboxAddress()` (`MWA_MAILBOX_ADDRESS` env override with validation for future dedicated mailbox cutover), updated `inboundDecision()` to ignore both `mailboxAddress()` and `OWNER` to prevent loops, and updated `rawEmail()` to send/reply from `mailboxAddress()`.
+  - `Website/functions/enquiries-gmail.js`: Defined `mailSecrets` (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`), implemented in-memory-only `tokenCache` (keyed by credential hash, `resetTokenCache()` for tests, zero Firestore token writes), retired `configure`/`connect`/`disconnect` (`410`) and `callback()`, added dedicated mailbox profile verification in `run(db)`, and updated `status()` to return non-secret operational metadata (`managedVia: 'secret-manager'`).
+  - `Website/functions/enquiries-api.js`: Retired `GET /api/enquiries/oauth/callback` (`410`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`) and removed OAuth state cookie handling from `POST /api/enquiries/mailbox` while preserving owner-only `retry-notifications` and `GET /api/enquiries/mailbox`.
+  - `Website/functions/index.js` & `Website/functions/donations-runtime.js`: Bound `mailSecrets` exclusively to `enquiriesMailWorker`, `niazNotificationWorker`, and `donationSandboxWorker` — explicitly excluded from `websiteCmsApi` and `donationSandboxApi`.
+- **Website Enquiries UI:**
+  - `Website/website/EnquiriesPage.jsx`: Replaced browser OAuth JSON upload / Connect / Disconnect controls in the Mailbox tab with read-only Secret Manager status + CLI rotation guidance while retaining the owner-only `Retry failed team notifications` action and updating composer sender copy to `mailbox.sender`.
+- **Calendar Mailer & Full Legacy SMTP Cleanup:**
+  - `Centralised Calendar/functions/gmailBookingMail.js`: Migrated from Firestore `_enquiryPrivate/mailbox` credential reads to Secret Manager `gmailSecrets` (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`), added `DEFAULT_MAILBOX` / `mailboxAddress()` (`MWA_MAILBOX_ADDRESS`), and kept short-lived access tokens strictly in-memory (`resetTokenCache()`).
+  - `Centralised Calendar/functions/mailer.js`: Replaced legacy 5-secret `SMTP_*`/`EMAIL_FROM` `emailSecrets` with `gmailSecrets` and removed dead `buildTransporter`, `smtpTransportOptions`, `sendWithTransport`, and `transportOptions`.
+  - `Centralised Calendar/functions/package.json` & `package-lock.json`: Removed unused legacy SMTP test devDependencies `selfsigned` and `smtp-server` (`25` packages removed; `nodemailer` retained for `streamTransport` MIME/ICS compilation).
+  - Deleted `Centralised Calendar/functions/transport-security.test.js`.
+- **Tests & Documentation:**
+  - Updated `Website/functions/enquiries.test.js`, `enquiries-oauth.test.js`, `enquiries-origin.test.js`, `niaz-api.test.js`, `Centralised Calendar/functions/gmailBookingMail.test.js`, and replaced `Centralised Calendar/functions/mailer.test.js` with Gmail Secret Manager + `sendMail`/`sendAll` tests.
+  - Updated `Website/ENQUIRIES.md`, `Centralised Calendar/docs/EMAIL_SETUP.md`, `Centralised Calendar/docs/NOTIFICATIONS.md`, and `Centralised Calendar/docs/SETUP.md` with the Secret Manager provisioning and one-time Firestore legacy-credential scrub runbook.
+
+**Verification:**
+- `npm --prefix Website/functions test`: **250 tests, 221 passed, 0 failed** (29 emulator-only skipped), verifying Secret Manager `mailSecrets`, in-memory token caching, zero Firestore credential writes, `410` retired OAuth routes/actions, and least-privilege secret bindings (excluding `websiteCmsApi` and `donationSandboxApi`).
+- `npm --prefix "Centralised Calendar/functions" test`: **219 tests, 185 passed, 0 failed** (34 emulator-only skipped), verifying `emailSecrets` has only the 3 `GMAIL_OAUTH_*` secrets (0 `SMTP_*`), dedicated service mailbox sender, in-memory token reuse, and `sendMail`/`sendAll`.
+- `npm --prefix Website test`: **84 tests, 82 passed, 0 failed** (2 emulator-only skipped), including Admin Team owner/read-only render checks.
+- `npm --prefix "Centralised Calendar" test`: **89 tests, 89 passed, 0 failed**, including Admin Team render check.
+- `npm run lint`: passed across root `setup-env.mjs` and all 4 packages (`0` errors).
+- `npm --prefix Website run build`: passed (`index-CvuaqPlH.js` `65.16 kB` / `22.99 kB` gzip; `EnquiriesPage-D-bhokZ1.js` `17.19 kB` / `6.08 kB` gzip; embedded Calendar `index-CAFpkIK6.js` `223.22 kB` / `68.14 kB` gzip).
+- `git diff --check`: clean (`0` errors).
+- **Secret Manager provisioning verified (metadata-only):** Owner created `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` in Google Cloud Secret Manager (`project-7a4fb531-414f-4ade-88e`); `firebase functions:secrets:get` confirmed all 3 exist at `Version 1 | ENABLED`.
+- **Not deployed:** Zero Firestore `_enquiryPrivate/mailbox` edits or Firebase Hosting/Functions deployments were executed yet.
+- **Follow-up tracked:** Logged Issue **`#65`** (`[P2][SEC-01b] Cut over Gmail OAuth mail workers to dedicated service mailbox via MWA_MAILBOX_ADDRESS`) under Epic `#63`.
+- **Next step:** After PR `#64` CI/CodeQL passes and merges, deploy the updated mail-sending functions + Website Hosting on user approval, verify live delivery, and scrub legacy plaintext credential fields from `_enquiryPrivate/mailbox`.
+
+## Issue #4 enhanced with Homepage CLS (`0.12` → `< 0.05`) scope & acceptance criteria — 9 December 2026 (18:47 AEDT)
+
+User-approved after a `/grill-me` alignment session (decisions: edit Issue `#4`'s title and main body directly + brief changelog comment; require **CLS `< 0.1`** with target **`< 0.05`** verified on desktop `1440px` and mobile `360px`/`390px` covering both render-blocking `<head>` CSS FOUC and async-hydration layout geometry reservations; keep this turn strictly to GitHub Issue `#4` + local handover update with zero code changes, commits, pushes, or deployments).
+
+1. **GitHub Issue `#4` Updated (`MWAWEBPROJECT/MWA-Web-Project`):**
+   - **Updated title:** *Eliminate initial-load FOUC & homepage CLS (0.12 -> < 0.05) via `<head>` CSS links, stable async layout geometry, iOS `<16px` auto-zoom prevention & `360px`/`110%` hardening*
+   - **Added Observed Homepage CLS Baseline (9 Dec 2026 Chrome DevTools Performance):** LCP `0.78 s`, CLS **`0.12`** (worst cluster: `6 shifts`), primary **`0.1127`** shift on `section#services.section.services-section`, `div.sun-journey`, `p.programme-intro`, `a.btn.alt.small.home-header`, `button.btn.alt.small`, and secondary shifts (`0.0016` / `0.0008` / `0.0001`) on `div.sun-journey`, `p.programme-intro`, `h3`, `div#programme-today-list.programme-today-list`, header buttons, `button.calendar-date`, and `article.shared-programme`.
+   - **Expanded scope & acceptance criteria:** Added layout geometry reservation (`min-height` / explicit dimensions / skeleton sizing) across `Website/website/index.html`, `home-sections.css`, `website-polish.css`, `firebase-website.css`, `community-calendar.jsx`, `solar-panel.js`, and `Centralised Calendar/src/components/shared-calendar.css`, requiring Chrome DevTools Performance verification of **CLS `< 0.1`** (target **`< 0.05`**) on desktop (`1440px`) and mobile (`360px`/`390px`) with zero unintended visual changes.
+   - Posted a brief changelog comment on `#4` recording the DevTools baseline addition.
+2. **Affected Files, Verification, Git & Deployment Status:**
+   - **Affected local files:** `Project Documentation/2. Tech Docs/MWA Web Project - Codex and Copilot Handover.md` only.
+   - **Not modified / not deployed:** Zero application code, configuration, `firestore.rules`, git commits, pushes, or Firebase deployments were executed.
+   - **Next action:** When ready, implement `#4` on a dedicated branch via `/grill-me` (or pick up the next P1 security task `#50`–`#57`).
+
 ## Homepage `getPublicEvents` 400 & `/api/niaz/public` 404 fixes (Issue #48) — 9 December 2026 (10:18 AEDT)
 
 User-approved after a `/grill-me` session on branch `fix/homepage-calendar-niaz-console-errors` (from `main` `783fa10`). Decisions: fix both frontend and backend for `getPublicEvents` `400`; align Niaz eligibility with `publicProjection.js` and `donation-records.js` so confirmed `MWA Programs` events are always public and Niaz-eligible regardless of raw `visibility`; log single bug ticket `#48` and open PR closing `#48` with zero live Firebase deployments yet.
@@ -25,7 +73,47 @@ User-approved after a `/grill-me` session on branch `fix/homepage-calendar-niaz-
 - `npm --prefix "Centralised Calendar/functions" test`: **221 tests, 187 passed, 0 failed** (34 emulator-only skipped), including `publicQuery.test.js`.
 - `npm run lint`: passed across root `setup-env.mjs` and all 4 packages (`0` errors).
 - `npm --prefix Website run build`: passed (`index-cX8oF-PP.js` `65.16 kB` / `22.99 kB` gzip; `community-calendar-CUl5SZid.js` `13.41 kB` / `5.17 kB` gzip; embedded Calendar `index-imdjVAlC.js` `223.15 kB` / `68.14 kB` gzip).
-- **Not deployed:** Zero live Firebase Hosting or Cloud Functions deployments were executed. After PR merge and user go-ahead, deploying `hosting:website`, `mwa-website:websiteCmsApi`, and `getPublicEvents` will ship these fixes live.
+- **Live Firebase Deployment Verified (9 December 2026, 14:08 AEDT, user-approved):**
+  - All 5 GitHub Actions checks passed green on PR `#49` (`0111eb6`: `Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `48216686512`, `CodeQL (JavaScript)` run `48216686568`, and `CodeQL`), all 3 PR review threads were fixed and resolved, PR `#49` squash-merged into `main` as `f234afb` (closing `#48`), and remote/local `fix/homepage-calendar-niaz-console-errors` deleted.
+  - Pre-deploy guard `node scripts/setup-env.mjs --env=prod --check-only --skip-install` passed with all 9 production keys set.
+  - Deployed `hosting:website` (`mwa-community-web`, 104 files) and `hosting:calendar` (`project-7a4fb531-414f-4ade-88e`, 3 files) from `main` (`f234afb`).
+  - Deployed only the 2 affected Cloud Functions: `getPublicEvents(australia-southeast1)` (Node.js 22 2nd Gen, `221.44 KB` package) and `mwa-website:websiteCmsApi(australia-southeast1)` (Node.js 22 2nd Gen, `517.03 KB` package); zero other functions, Firestore rules, Auth, or preview targets touched.
+  - Read-only live HTTP checks against `https://refreshed.muhammadiwelfare.org.au` confirmed `/`, `/calendar/`, `/calendar-app/`, `/niaz`, and `/api/youtube-feed` all return HTTP **`200`**; live `index.html` (`sha256: 469d7eda1975`) is byte-identical to local `Website/dist/index.html`; `POST .../getPublicEvents` with `{ from: null, to: null, cursor: null }` returns HTTP **`200`** (`119` events); `GET /api/niaz/public` returns HTTP **`200`** for **13/13** confirmed December `MWA Programs` events (`0` `404`s); and unknown event IDs still return HTTP **`404`**.
+  - Local checkout is on `main` (`f234afb`) with only this post-merge/post-deploy handover note updated locally (to be included in the next authorized PR commit).
+
+## GitHub Security Backlog Restructuring & Umbrella Epic #63 — 9 December 2026 (13:18 AEDT)
+
+User-approved after a `/grill-me` alignment session to restructure the December 2026 security & architectural audit findings (`SEC-01`–`SEC-14`, `ARCH-05`) and OWASP/SLSA/GitHub OIDC/WIF CD roadmap into public-safe GitHub issues on `MWAWEBPROJECT/MWA-Web-Project` (keeping all issue bodies free of exploit recipes, internal mailbox addresses, GCP Billing IDs, direct `.a.run.app` URLs, and developer PII).
+
+1. **New Repository Label:**
+   - Created `area:security` (`#b60205` — *"Application, cloud, IAM, Firestore rules, and CI/CD security hardening"*).
+2. **New Security Umbrella Epic (`#63`):**
+   - Created **`#63`** — `[Epic] Security Hardening Roadmap: Auth, Secrets, Rules, Headers & OIDC CD` (`epic`, `area:security`, `priority:p1-short-term`), organizing completed foundations (`#31`, `#32`, `#33`, `#41`), Phase 1 (`P1`: `#50`–`#57`), Phase 2 (`P2`: `#58`–`#61`, `#35`, `#46`), and Phase 3 (`P3`: `#62`), with exit criteria and cross-link to Epic `#36`.
+3. **13 Atomic, Public-Safe Security Task Issues Created (`#50`–`#62`):**
+   - **`priority:p1-short-term` (8 issues):**
+     - **`#50`** `[P1][SEC-01]` Move Gmail OAuth credentials to Secret Manager, isolate Enquiries mailbox & remove unused SMTP secret bindings (`area:functions`, `area:ops`)
+     - **`#51`** `[P1][SEC-02]` Enforce booking verification & verified-contact binding for non-admin authenticated callers (`area:calendar`, `area:functions`)
+     - **`#52`** `[P1][SEC-03]` Harden client IP extraction behind Google Front End & decouple global OTP rate limit (`area:website`, `area:calendar`, `area:functions`)
+     - **`#53`** `[P1][SEC-04]` Add Firebase Hosting HTTP security headers (`CSP`, `X-Frame-Options`, `HSTS`, `Referrer-Policy`, `nosniff`, `Permissions-Policy`) & enforce same-origin framing on `/calendar-app/` (`area:website`, `area:calendar`)
+     - **`#54`** `[P1][SEC-05]` Enforce canonical payload validation in `updateBooking` & MWA production origin allowlist on callables (`area:calendar`, `area:functions`)
+     - **`#55`** `[P1][SEC-07]` Harden `firestore.rules` (`calendarSettings`, `events` `get`-only, explicit server-only denies), fix `auditModel.js`, `responseViewer.js` session policy, `/api/social-moderation` permission & prod `localhost` CORS (`area:website`, `area:calendar`, `area:functions`)
+     - **`#56`** `[P1][SEC-08]` Scrub admin `sessionStorage` on sign-out, harden `phoneBookingAuth.js` persistence/sign-out & clear `?donation_result` (`area:website`, `area:calendar`)
+     - **`#57`** `[P1][SEC-09]` Make `GET /api/donations/status` read-only with fulfilment leases & hash/HMAC recurring `manageToken` (`area:website`, `area:functions`)
+   - **`priority:p2-medium-term` (4 issues):**
+     - **`#58`** `[P2][SEC-10]` Roll out Firebase App Check across remaining public endpoints & unify Vite `envDir` / document `VITE_MWA_AI_ENABLED` (`area:website`, `area:calendar`, `area:functions`)
+     - **`#59`** `[P2][SEC-11/12]` Harden Niaz contact reservation & single-use OTP consumption, throttle `syncAdminAccess` denied-signin audits, require `Origin` on `POST /booking-response` & validate client URL/modal sinks (`area:website`, `area:calendar`, `area:functions`)
+     - **`#60`** `[P2][SEC-13]` Implement GitHub Actions automated CD with GCP Workload Identity Federation (OIDC, zero static keys), protected Environments (`production` / `production-sensitive`), PR review rule on `main` & repo/doc governance redaction (`area:ops`, `area:ci-cd`)
+     - **`#61`** `[P2][ARCH-05]` Decompose monolithic `websiteCmsApi` & provision per-function least-privilege GCP service accounts (`area:functions`, `area:ops`)
+   - **`priority:p3-long-term` (1 issue):**
+     - **`#62`** `[P3][SEC-14]` Implement automated PII retention/anonymization lifecycle, server-side export enforcement & AU regional AI residency (`area:website`, `area:functions`)
+4. **Existing Issues, Epic `#36` & Verified `main` Ruleset Status:**
+   - Added `area:security` label to `#31`, `#32`, `#33`, `#35`, `#41`, and `#46`.
+   - Posted cross-link comments on open `#35` and `#46` linking to Epic `#63`, noting on `#35` that `main` branch ruleset `#29052505` is already active (blocking deletion and force-pushes, requiring all 5 CI/CodeQL status checks, with `delete_branch_on_merge: true`), leaving flat-config ESLint on `#35` and PR human-approval rule + OIDC/WIF CD on `#60`.
+   - Updated Epic `#36` to tick `[x]` on `#32` and `#33`, record `main` ruleset `#29052505` as active under `#35`, and cross-link Security Umbrella Epic `#63`.
+5. **Affected Files, Git & Deployment Status:**
+   - **Affected local files:** `Project Documentation/2. Tech Docs/MWA Web Project - Codex and Copilot Handover.md` only.
+   - **Not modified / not deployed:** Zero application code, configuration, `firestore.rules`, git commits, pushes, or Firebase deployments were executed.
+   - **Next action:** Pick up Phase 1 (`P1`) security tasks `#50`–`#57` (each via `/grill-me` and dedicated PR) once the user selects the next target issue.
 
 ## Dependency security, phantom `esbuild`, `engines.node` & `xlsx` → `exceljs` migration (Issue #33) — 9 December 2026 (04:55 AEDT)
 

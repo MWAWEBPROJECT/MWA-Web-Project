@@ -352,10 +352,17 @@ test('Ephemeral imports and rate-limit records expire without deleting sponsor o
 });
 test('Uncertain service-email send never blindly repeats while Gmail search indexing is delayed',async()=>{
  const G=require('./enquiries-gmail'),previousFetch=global.fetch;
- const db=database({'_enquiryPrivate/mailbox':{connected:true,refreshToken:'synthetic',accessToken:'synthetic',expiresAt:Date.now()+3600000}});
+ const prevId=process.env.GMAIL_OAUTH_CLIENT_ID,prevSecret=process.env.GMAIL_OAUTH_CLIENT_SECRET,prevRefresh=process.env.GMAIL_OAUTH_REFRESH_TOKEN;
+ process.env.GMAIL_OAUTH_CLIENT_ID='synthetic.apps.googleusercontent.com';
+ process.env.GMAIL_OAUTH_CLIENT_SECRET='synthetic-secret';
+ process.env.GMAIL_OAUTH_REFRESH_TOKEN='synthetic-refresh';
+ G.resetTokenCache();
+ const db=database({});
  let posts=0,visible=false;
  global.fetch=async(url,options)=>{
-  assert.ok(String(url).startsWith('https://gmail.googleapis.com/'),'No real provider call permitted');
+  const address=String(url);
+  if(address==='https://oauth2.googleapis.com/token')return {ok:true,json:async()=>({access_token:'synthetic-token',expires_in:3600})};
+  assert.ok(address.startsWith('https://gmail.googleapis.com/'),'No real provider call permitted');
   if(options.method==='POST'){posts++;throw Error('Synthetic response lost after possible send');}
   return {ok:true,json:async()=>visible?{messages:[{id:'reconciled-synthetic'}]}:{}};
  };
@@ -364,7 +371,12 @@ test('Uncertain service-email send never blindly repeats while Gmail search inde
   await assert.rejects(G.sendServiceNotice(db,notice),error=>error.deliveryUncertain===true);
   await assert.rejects(G.sendServiceNotice(db,notice),error=>error.deliveryUncertain===true);assert.equal(posts,1);
   visible=true;const result=await G.sendServiceNotice(db,notice);assert.equal(result.reconciled,true);assert.equal(posts,1);
- }finally{global.fetch=previousFetch;}
+ }finally{
+  G.resetTokenCache();global.fetch=previousFetch;
+  if(prevId===undefined)delete process.env.GMAIL_OAUTH_CLIENT_ID;else process.env.GMAIL_OAUTH_CLIENT_ID=prevId;
+  if(prevSecret===undefined)delete process.env.GMAIL_OAUTH_CLIENT_SECRET;else process.env.GMAIL_OAUTH_CLIENT_SECRET=prevSecret;
+  if(prevRefresh===undefined)delete process.env.GMAIL_OAUTH_REFRESH_TOKEN;else process.env.GMAIL_OAUTH_REFRESH_TOKEN=prevRefresh;
+ }
 });
 test('Provider-uncertain notice goes to attention rather than assuming retry is safe',async(t)=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2027-01-08T08:00:00.000Z')});

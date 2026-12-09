@@ -18,6 +18,7 @@ test('incoming mail suppresses loops and flags mismatched/failed-auth senders',(
  assert.equal(C.inboundDecision(thread,msg(thread.email,[{name:'Authentication-Results',value:'attacker.example; dmarc=pass header.from=example.com'}])),'review');
  assert.equal(C.inboundDecision(thread,msg(thread.email,[{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=attacker.example'}])),'review');
  assert.equal(C.inboundDecision(thread,msg(thread.email,[aligned,{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=example.com'}])),'review');
+ assert.equal(C.inboundDecision(thread,msg(C.mailboxAddress())),'ignore');
  assert.equal(C.inboundDecision(thread,msg(C.OWNER)),'ignore');
  assert.equal(C.inboundDecision(thread,msg(thread.email,[{name:'Auto-Submitted',value:'auto-replied'}])),'ignore');
  assert.equal(C.inboundDecision(thread,msg(thread.email,[],['SENT'])),'ignore');
@@ -38,7 +39,7 @@ test('HTML-only inbound mail iteratively strips nested scripts, styles, comments
 test('notification emails include an authenticated dashboard button and safe MIME',()=>{
  const id='a'.repeat(32),job=C.notifyJob({reference:'MWA-123',name:'<visitor>',email:'visitor@example.com',topic:'General enquiry'},id,'New enquiry');
  const raw=Buffer.from(C.rawEmail({...job,messageId:C.rfcId('test')}),'base64url').toString();
- assert.match(raw,/multipart\/alternative/);assert.match(raw,/Reply-To: admin@muhammadiwelfare.org.au/);
+ assert.match(raw,/multipart\/alternative/);assert.match(raw,/From: Muhammadi Welfare Association <admin@muhammadiwelfare\.org\.au>/);assert.match(raw,/Reply-To: admin@muhammadiwelfare\.org\.au/);
  const decoded=raw.split('Content-Transfer-Encoding: base64\r\n\r\n').slice(1).map(part=>Buffer.from(part.split('\r\n--')[0],'base64').toString()).join('\n');
  assert.match(decoded,/Open enquiry &amp; respond/);assert.match(decoded,/&lt;visitor&gt;/);assert.match(decoded,new RegExp('/enquiries/\\?thread='+id));
 });
