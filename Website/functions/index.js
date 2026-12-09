@@ -67,7 +67,8 @@ transaction.set(db.collection('auditLog').doc(),{module:'website-cms',entityType
  }catch{return res.status(503).json({error:'The website content store is unavailable. Your changes have not been published.'})}
 });
 
-exports.enquiriesMailWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 2 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1},()=>require('./enquiries-gmail').run(db));
+const {mailSecrets}=require('./enquiries-gmail');
+exports.enquiriesMailWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 2 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,secrets:mailSecrets},()=>require('./enquiries-gmail').run(db));
 
 exports.insightsMultiSnapshotCleanup=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 15 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1,retryCount:3},()=>require('./insights-multi-cleanup').run(db,{enabled:process.env.MWA_INSIGHTS_MULTI_CLEANUP_ENABLED==='true'}));
 
@@ -93,7 +94,7 @@ exports.niazSandboxDonationProjection=firestore.onDocumentWritten({document:'_st
 });
 exports.niazReminderPreparation=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1},()=>require('./niaz-lifecycle').prepareNotices(db));
 exports.niazAnnualCarryoverScan=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 60 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-carryover').scanExistingEvents(db));
-exports.niazNotificationWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 5 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1},()=>require('./niaz-notifications').run(db));
+exports.niazNotificationWorker=require('firebase-functions/v2/scheduler').onSchedule({schedule:'every 5 minutes',region:'australia-southeast1',timeoutSeconds:240,maxInstances:1,concurrency:1,secrets:mailSecrets},()=>require('./niaz-notifications').run(db));
 exports.registrationInsightsIndex=firestore.onDocumentWritten({document:'registrationForms/{formId}/responses/{responseId}',region:'australia-southeast1',retry:true},async event=>{
  const insights=require('./form-insights'),state=require('./insights-state');
  await state.recordSourceChange(db,event.params.formId);

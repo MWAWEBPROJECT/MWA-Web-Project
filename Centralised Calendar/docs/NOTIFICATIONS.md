@@ -1,10 +1,10 @@
 # Email notification matrix (approved)
 
-Status: **wired, inactive until SMTP secrets are set.** Messages are built in `functions/notifications.js`
+Status: **wired via Gmail API + Google Cloud Secret Manager (`GMAIL_OAUTH_*`).** Messages are built in `functions/notifications.js`
 (unit tested in `notifications.test.js`) and sent best-effort by `functions/mailer.js`: a missing secret or
-SMTP error is logged and never blocks or fails a booking action. Setup steps: `docs/EMAIL_SETUP.md`.
+Gmail delivery error is logged and never blocks or fails a booking action. Setup steps: `docs/EMAIL_SETUP.md`.
 
-- **Sender:** "MWA Events Administrator" <admin@muhammadiwelfare.org.au> (the `EMAIL_FROM` secret).
+- **Sender:** Dedicated MWA service mailbox (`enquiries@muhammadiwelfare.org.au` by default, configurable via `MWA_MAILBOX_ADDRESS`).
 - **Reply-to:** Events@muhammadiwelfare.org.au.
 - **Admin recipients:** To Events@muhammadiwelfare.org.au, CC admin@muhammadiwelfare.org.au
   (constants `ADMIN_TO` / `ADMIN_CC` in `functions/notifications.js`).

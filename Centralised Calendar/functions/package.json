@@ -26,8 +26,6 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
-    "firebase": "^13.4.0",
-    "selfsigned": "^5.5.0",
-    "smtp-server": "^3.21.9"
+    "firebase": "^13.4.0"
   }
 }
