@@ -72,7 +72,7 @@ export function BookingModalInner({
   // The selected list item is a snapshot and may disappear from its filtered list after a decision.
   const [savedBooking, setSavedBooking] = useState(null);
   const editing = savedBooking || selectedBooking;
-  const canManageNiaz=!!isAdmin&&!!adminSession?.canAccess('niaz')&&!!editing&&editing.status==='confirmed'&&editing.visibility==='public';
+  const canManageNiaz=!!isAdmin&&!!adminSession?.canAccess('niaz')&&!!editing&&editing.status==='confirmed'&&(String(editing.departmentName||'').trim().toLowerCase()===PROGRAM_TYPE_NAME||isProgramType(departments,editing.departmentId));
   const [form, setForm] = useState(() => emptyForm(editing, initialDate, isAdmin, hijriOverrides));
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');

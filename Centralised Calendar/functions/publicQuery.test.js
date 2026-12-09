@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DAY_MS, MAX_RANGE_DAYS, MAX_RESULTS, validateRange, defaultFeedRange, civilDayRange,
+  DAY_MS, MAX_RANGE_DAYS, MAX_RESULTS, validateRange, defaultFeedRange, resolveEventRange, civilDayRange,
   overlapsRange, encodeCursor, decodeCursor
 } = require('./publicQuery');
 
@@ -42,4 +42,12 @@ test('cursors round-trip only bounded start times and document ids',()=>{
   assert.deepEqual(decodeCursor(cursor), { startAt: '2027-01-02T03:04:05.000Z', endAt: '2027-01-02T04:04:05.000Z', id: 'event_123' });
   assert.throws(() => decodeCursor('not-a-cursor'));
   assert.throws(() => decodeCursor(Buffer.from(JSON.stringify(['2027-01-01', 'bad/id'])).toString('base64url')));
+});
+
+test('resolveEventRange treats both undefined and callable-null omitted bounds as default feed range', () => {
+  const now = Date.parse('2027-01-01T12:30:00Z');
+  assert.deepEqual(resolveEventRange(undefined, undefined, now), defaultFeedRange(now));
+  assert.deepEqual(resolveEventRange(null, null, now), defaultFeedRange(now));
+  assert.throws(() => resolveEventRange(null, '2027-01-02T00:00:00Z', now));
+  assert.throws(() => resolveEventRange('2027-01-01T00:00:00Z', null, now));
 });

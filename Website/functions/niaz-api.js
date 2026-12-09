@@ -431,7 +431,7 @@ async function adminEventSponsors(db,eventId){
 }
 async function assignmentEvents(db,after=''){
  const page=await list(db,'events',after);
- return {items:page.items.filter(event=>M.eligible(event,event.id)&&event.visibility==='public').map(event=>({id:event.id,title:event.title,startAt:event.startAt,audience:event.audience||'family',seriesId:event.seriesId||''})),next:page.next};
+ return {items:page.items.filter(event=>M.eligible(event,event.id)).map(event=>({id:event.id,title:event.title,startAt:event.startAt,audience:event.audience||'family',seriesId:event.seriesId||''})),next:page.next};
 }
 async function dashboard(db,month,finance){
  if(typeof month!=='string'||!validDate(month+'-01'))throw M.fault(400,'Choose a valid programme month.');

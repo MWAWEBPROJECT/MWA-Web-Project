@@ -38,3 +38,12 @@ test('Sydney reminder civil days remain correct across DST and cancellation',()=
  assert.deepEqual(M.dueNotices(event,now),['seven-day']);
  assert.deepEqual(M.dueNotices({...event,status:'cancelled'},now),[]);
 });
+test('Confirmed MWA Programs are always Niaz-eligible regardless of raw visibility flag',()=>{
+ const base={title:'Programme',status:'confirmed',departmentName:'MWA Programs',startAt:'2027-01-11T08:00:00.000Z'};
+ assert.equal(M.eligible({...base,visibility:'public'},'e1'),true);
+ assert.equal(M.eligible({...base,visibility:'private'},'e2'),true);
+ assert.equal(M.eligible(base,'e3'),true);
+ assert.equal(M.eligible({...base,status:'pending',visibility:'public'},'e4'),false);
+ assert.equal(M.eligible({...base,departmentName:'Events Booking',visibility:'public'},'e5'),false);
+ assert.equal(M.eligible({...base,departmentName:'Events Booking',visibility:'private'},'e6'),false);
+});

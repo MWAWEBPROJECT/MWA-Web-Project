@@ -30,6 +30,11 @@ function defaultFeedRange(now = Date.now()) {
   };
 }
 
+function resolveEventRange(from, to, now = Date.now()) {
+  if (from == null && to == null) return defaultFeedRange(now);
+  return validateRange(from, to);
+}
+
 function civilDayRange(date) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error('A valid date in YYYY-MM-DD format is required.');
@@ -74,5 +79,5 @@ function decodeCursor(cursor) {
 
 module.exports = {
   DAY_MS, MAX_RANGE_DAYS, MAX_RESULTS, PAGE_SIZE,
-  validateRange, defaultFeedRange, civilDayRange, overlapsRange, encodeCursor, decodeCursor
+  validateRange, defaultFeedRange, resolveEventRange, civilDayRange, overlapsRange, encodeCursor, decodeCursor
 };

@@ -6,6 +6,7 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/firebase';
 import { collectAdminEventPages } from './adminEventPages.mjs';
 import { bookingDecisionPayload } from './bookingDecisionPayload.mjs';
+import { publicEventsPayload } from './publicEventsPayload.mjs';
 
 /**
  * Public submission. Always lands as status "pending" — the server decides
@@ -48,13 +49,14 @@ export async function updateBooking(eventId, patch) {
 }
 
 /** Public, read-only, sanitized events for the public calendar (no auth). */
-export async function fetchPublicEvents({ from, to } = {}) {
+export async function fetchPublicEvents(params = {}) {
+  const { from, to } = params || {};
   if (!functions) return [];
   const fn = httpsCallable(functions, 'getPublicEvents');
   const events = [];
   let cursor = null;
   for (let page = 0; page < 5; page += 1) {
-    const res = await fn({ from, to, cursor });
+    const res = await fn(publicEventsPayload({ from, to, cursor }));
     events.push(...(res.data?.events || []));
     cursor = res.data?.nextPageCursor || null;
     if (!cursor) return events;
