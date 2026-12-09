@@ -4,9 +4,9 @@
 
 Legacy `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` secret bindings and SMTP transporter code have been removed.
 
-## Dedicated Google Workspace Service Mailbox (`enquiries@muhammadiwelfare.org.au`)
+## Google Workspace Service Mailbox (`MWA_MAILBOX_ADDRESS`)
 
-Outbound booking emails use the same dedicated MWA service mailbox (`enquiries@muhammadiwelfare.org.au` by default, configurable via `MWA_MAILBOX_ADDRESS`) and Google Cloud Secret Manager OAuth credentials as the Website Enquiries and Niaz workers:
+Outbound booking emails use the same Google Cloud Secret Manager OAuth credentials as the Website Enquiries and Niaz workers, defaulting to the existing working mailbox (`admin@muhammadiwelfare.org.au`) for zero-downtime migration and overridable anytime via `MWA_MAILBOX_ADDRESS` (e.g., when cutting over to a dedicated `enquiries@` service mailbox):
 
 1. Provision the Gmail OAuth client and offline refresh token for the dedicated service mailbox (see `Website/ENQUIRIES.md`).
 2. Set the 3 Cloud Functions secrets in Secret Manager (each command prompts for the value — never commit secrets to Git):

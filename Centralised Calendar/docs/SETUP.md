@@ -15,8 +15,7 @@ This project **is now connected and deployed** to Firebase project
 - Hosting is deployed and live at **https://project-7a4fb531-414f-4ade-88e.web.app**,
   with `/v1/**` and `/ical` rewritten to the Cloud Functions.
 - Email secrets (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`,
-  `GMAIL_OAUTH_REFRESH_TOKEN`) are managed in Google Cloud Secret Manager for the
-  dedicated service mailbox (`enquiries@muhammadiwelfare.org.au`) — see `docs/EMAIL_SETUP.md`.
+  `GMAIL_OAUTH_REFRESH_TOKEN`) are managed in Google Cloud Secret Manager (sender configurable via `MWA_MAILBOX_ADDRESS`, defaulting to `admin@muhammadiwelfare.org.au`) — see `docs/EMAIL_SETUP.md`.
 - `.env` (local-only, gitignored) is populated with the **public** Firebase web SDK
   config for this project (API key etc. — these are not secrets; they identify the app,
   not grant access, which is enforced by `firestore.rules` and the Cloud Functions).

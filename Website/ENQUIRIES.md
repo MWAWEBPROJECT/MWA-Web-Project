@@ -6,11 +6,11 @@ Open Admin Console → Contact & Enquiries, or https://refreshed.muhammadiwelfar
 
 Gmail OAuth credentials are stored exclusively in **Google Cloud Secret Manager** and bound only to background mail workers (`enquiriesMailWorker`, `niazNotificationWorker`, `donationSandboxWorker`, and mail-sending Calendar functions) — never to `websiteCmsApi`, never uploaded through the browser, and never stored in Firestore.
 
-1. **Provision a dedicated Google Workspace service mailbox** (default: `enquiries@muhammadiwelfare.org.au`; overridable via the `MWA_MAILBOX_ADDRESS` environment variable). Keep Super Admin RBAC (`admin@muhammadiwelfare.org.au`) decoupled from mail OAuth scopes.
+1. **Service mailbox address (`MWA_MAILBOX_ADDRESS`):** Defaults to the existing working mailbox (`admin@muhammadiwelfare.org.au`) for zero-downtime migration to Secret Manager. When ready to cut over to a dedicated service mailbox (e.g., `enquiries@muhammadiwelfare.org.au`), provision the mailbox in Google Workspace, rotate `GMAIL_OAUTH_REFRESH_TOKEN` using that mailbox, and set the `MWA_MAILBOX_ADDRESS` environment variable on the mail functions — no code changes required.
 2. **Create/configure the Gmail OAuth client** in a Google Cloud project owned by MWA’s Workspace organisation with the Gmail API enabled and an **Internal** audience (so refresh tokens do not expire after 7 days; keep the existing Firebase sign-in audience unchanged). Request only:
    - `https://www.googleapis.com/auth/gmail.readonly`
    - `https://www.googleapis.com/auth/gmail.send`
-3. **Obtain an offline refresh token** for the dedicated service mailbox (`enquiries@muhammadiwelfare.org.au`) using Google OAuth 2.0 (e.g., via an authorised operator flow with `access_type=offline&prompt=consent`). Never commit client JSON or tokens to Git or paste them into chat.
+3. **Obtain an offline refresh token** for the configured service mailbox (`MWA_MAILBOX_ADDRESS`, defaulting to `admin@muhammadiwelfare.org.au`) using Google OAuth 2.0 (e.g., via an authorised operator flow with `access_type=offline&prompt=consent`). Never commit client JSON or tokens to Git or paste them into chat.
 4. **Store the 3 secrets in Google Cloud Secret Manager** using Firebase CLI:
 
    ```powershell
@@ -19,10 +19,10 @@ Gmail OAuth credentials are stored exclusively in **Google Cloud Secret Manager*
    firebase functions:secrets:set GMAIL_OAUTH_REFRESH_TOKEN --project project-7a4fb531-414f-4ade-88e
    ```
 
-5. **Deploy the mail worker functions** and verify the Mailbox tab in `/enquiries/` reports `Connected` for `enquiries@muhammadiwelfare.org.au`.
+5. **Deploy the mail worker functions** and verify the Mailbox tab in `/enquiries/` reports `Connected` for the configured mailbox.
 6. **One-time Firestore legacy credential scrub (after Secret Manager rollout):**
-   Delete the legacy plaintext fields (`clientId`, `clientSecret`, `refreshToken`, `accessToken`, `expiresAt`) from `_enquiryPrivate/mailbox` in Firestore, leaving only non-secret sync metadata (`connected`, `mailbox`, `historyId`, `lastSyncedAt`, `lastError`). Also revoke the old `admin@muhammadiwelfare.org.au` OAuth grant in Google Account security settings once verified.
-7. **End-to-end verification:** Submit a genuine enquiry using an address you control. Verify notification at `info@muhammadiwelfare.org.au`, reply from the dashboard, verify the received sender is `enquiries@muhammadiwelfare.org.au`, and reply from your test address. Confirm the reply appears and `info@` receives another notification. Test Resolve (a subsequent visitor reply reopens) and Spam (a subsequent reply is suppressed). Mail processing runs approximately every two minutes.
+   Delete the legacy plaintext fields (`clientId`, `clientSecret`, `refreshToken`, `accessToken`, `expiresAt`) from `_enquiryPrivate/mailbox` in Firestore, leaving only non-secret sync metadata (`connected`, `mailbox`, `historyId`, `lastSyncedAt`, `lastError`).
+7. **End-to-end verification:** Submit a genuine enquiry using an address you control. Verify notification at `info@muhammadiwelfare.org.au`, reply from the dashboard, verify the received sender matches the configured mailbox, and reply from your test address. Confirm the reply appears and `info@` receives another notification. Test Resolve (a subsequent visitor reply reopens) and Spam (a subsequent reply is suppressed). Mail processing runs approximately every two minutes.
 
 References: [Google OAuth token lifetime](https://developers.google.com/identity/protocols/oauth2), [restricted scope verification and exceptions](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 

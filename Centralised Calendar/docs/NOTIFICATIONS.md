@@ -4,7 +4,7 @@ Status: **wired via Gmail API + Google Cloud Secret Manager (`GMAIL_OAUTH_*`).**
 (unit tested in `notifications.test.js`) and sent best-effort by `functions/mailer.js`: a missing secret or
 Gmail delivery error is logged and never blocks or fails a booking action. Setup steps: `docs/EMAIL_SETUP.md`.
 
-- **Sender:** Dedicated MWA service mailbox (`enquiries@muhammadiwelfare.org.au` by default, configurable via `MWA_MAILBOX_ADDRESS`).
+- **Sender:** Configured MWA service mailbox (`MWA_MAILBOX_ADDRESS`, defaulting to `admin@muhammadiwelfare.org.au` until cutover to a dedicated service mailbox).
 - **Reply-to:** Events@muhammadiwelfare.org.au.
 - **Admin recipients:** To Events@muhammadiwelfare.org.au, CC admin@muhammadiwelfare.org.au
   (constants `ADMIN_TO` / `ADMIN_CC` in `functions/notifications.js`).

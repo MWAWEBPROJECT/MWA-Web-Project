@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { defineSecret } = require('firebase-functions/params');
 const nodemailer = require('nodemailer');
 
-const DEFAULT_MAILBOX = 'enquiries@muhammadiwelfare.org.au';
+const DEFAULT_MAILBOX = 'admin@muhammadiwelfare.org.au';
 const GMAIL_OAUTH_CLIENT_ID = defineSecret('GMAIL_OAUTH_CLIENT_ID');
 const GMAIL_OAUTH_CLIENT_SECRET = defineSecret('GMAIL_OAUTH_CLIENT_SECRET');
 const GMAIL_OAUTH_REFRESH_TOKEN = defineSecret('GMAIL_OAUTH_REFRESH_TOKEN');

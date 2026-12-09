@@ -1,5 +1,5 @@
 const crypto=require('node:crypto');
-const OWNER='admin@muhammadiwelfare.org.au',DEFAULT_MAILBOX='enquiries@muhammadiwelfare.org.au',INFO='info@muhammadiwelfare.org.au',SITE='https://mwa-community-web.web.app';
+const OWNER='admin@muhammadiwelfare.org.au',DEFAULT_MAILBOX='admin@muhammadiwelfare.org.au',INFO='info@muhammadiwelfare.org.au',SITE='https://mwa-community-web.web.app';
 function mailboxAddress(){const configured=String(process.env.MWA_MAILBOX_ADDRESS||'').trim().toLowerCase();return /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(configured)?configured:DEFAULT_MAILBOX;}
 const STATES=['new','in_progress','awaiting_visitor','resolved','spam'];
 const TOPICS=['General enquiry','Community feedback','Volunteering','Membership','Tutoring'];
