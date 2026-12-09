@@ -3,6 +3,32 @@
 
 # MWA Web Project — Codex / Copilot handover
 
+## Non-admin booking verified-contact binding, rate limiting & idempotency (Issue #51 / Epic #63) — 10 December 2026 (03:55 AEDT)
+
+User-approved after a `/grill-me` session on branch `security/booking-verification-contact-binding` (from `main` `2001dee`). Decisions: keep allowing verified non-anonymous Firebase Auth users (verified email or fresh Phone Auth with `auth_time` within 30 minutes) to skip a second OTP challenge, while strictly overwriting `contactEmail`/`contactPhone` server-side from the verified token; suppress outbound requester emails whenever `!submitterIsAdmin && !contactEmailVerified` (allowing phone-verified requesters to include an optional `contactEmail` for admin review only); enforce **5 submissions / 15 min per UID and per verified contact** (`_bookingVerificationRateLimits`) and `_bookingSubmissionKeys` idempotency (`submissionKey` bound to UID, falling back to a 5-minute `uid + payloadDigest` window if omitted); align `BookingModal.jsx` and `KhadimPublicWorkflow.jsx` to pre-fill/lock verified contacts and send `submissionKey`; open PR closing `#51` with zero live Firebase deployments yet.
+
+**Affected files:**
+- **Backend Identity & Submission Hardening:**
+  - `Centralised Calendar/functions/bookingIdentity.js`: Added `resolveAuthenticatedBookingIdentity(auth, { nowMs, maxPhoneAuthAgeSec = 1800 })` returning `{ authenticated, method: 'email' | 'phone' | null, uid, email, phone }` (preserving `authenticatedBookingIdentity` wrapper), rejecting anonymous users, unverified emails, and Phone Auth tokens with missing or >30-minute `auth_time`.
+  - `Centralised Calendar/functions/bookingSubmission.js`: Strictly overwrites `contactEmail` (for `auth-email`) or `contactPhone` (for `auth-phone`) from the verified server token, records `contactEmailVerified`/`contactPhoneVerified` and `contactVerification`, suppresses `notify.submissionRequester` when `!submitterIsAdmin && !saved.contactEmailVerified`, enforces atomic `5 / 15 min` per-UID and per-verified-contact rate limiting in `_bookingVerificationRateLimits` (without burning quota on replays), and enforces `_bookingSubmissionKeys` idempotency via `submissionKey` or a 5-minute `uid + payloadDigest` fallback.
+  - `Centralised Calendar/functions/index.js`: Wired `resolveAuthenticatedBookingIdentity` and `getRateLimitSecret` into `submitBooking` (`onCall`) and `POST /v1/events` (REST), and added the same `!submitterIsAdmin && !event.contactEmailVerified` requester-email suppression guard to `deliverSubmission` (`_bookingSubmissionJobs` outbox).
+- **Frontend Alignment:**
+  - `Centralised Calendar/src/components/BookingModal.jsx` & `Website/website/KhadimPublicWorkflow.jsx`: Pre-fill and lock (`readOnly`) verified email/phone from non-admin signed-in sessions and attach a stable per-draft `submissionKey` on authenticated non-admin submissions.
+- **Tests:**
+  - `Centralised Calendar/functions/bookingVerification.test.js`: Added tests for `resolveAuthenticatedBookingIdentity` (email normalization, fresh phone `auth_time`, stale >30-min phone rejection, missing `auth_time` rejection).
+  - `Centralised Calendar/functions/bookingSubmission.policy.test.js`: Added regression tests for server-side `contactEmail` overwrite, Phone Auth outbound requester email suppression, `submissionKey` + 5-min fallback idempotency, `5 / 15 min` per-UID and per-contact rate limiting, and admin booking parity.
+
+**Verification:**
+- `npm --prefix "Centralised Calendar/functions" test`: **222 tests, 188 passed, 0 failed** (34 emulator-only skipped).
+- `npm --prefix Website/functions test`: **250 tests, 221 passed, 0 failed** (29 emulator-only skipped).
+- `npm --prefix Website test`: **84 tests, 82 passed, 0 failed** (2 emulator-only skipped), including Admin Team owner/read-only render checks.
+- `npm --prefix "Centralised Calendar" test`: **89 tests, 89 passed, 0 failed**, including Admin Team render check.
+- `npm run lint`: passed across root `setup-env.mjs` and all 4 packages (`0` errors).
+- `npm --prefix Website run build`: passed (`index-CK75IGAW.js` `65.16 kB` / `22.99 kB` gzip; embedded Calendar `index-Dw0FuLmI.js` `223.82 kB` / `68.42 kB` gzip).
+- `git diff --check`: clean (`0` errors).
+- **Not deployed:** Zero live Firebase Hosting or Cloud Functions deployments were executed.
+- **Next step:** Watch PR CI/CodeQL checks for `#51`, squash-merge once all 5 checks pass, and deploy alongside `#50` once GCP Secret Manager IAM (`roles/secretmanager.secretAccessor`) is granted.
+
 ## Gmail OAuth Secret Manager migration, dedicated service mailbox & legacy SMTP removal (Issue #50 / Epic #63) — 9 December 2026 (21:48 AEDT)
 
 User-approved after a `/grill-me` session on branch `security/gmail-oauth-secret-manager` (from `main` `f234afb`). Decisions: move Gmail OAuth credentials (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`) to Google Cloud Secret Manager via `defineSecret` bound strictly to mail-sending/syncing workers (never `websiteCmsApi` or `donationSandboxApi`); decouple the mail sender via `MWA_MAILBOX_ADDRESS` env var while keeping `DEFAULT_MAILBOX` on the existing working `admin@muhammadiwelfare.org.au` address for zero-downtime migration (with future cutover to a dedicated `enquiries@` service mailbox tracked in follow-up Issue `#65` under Epic `#63`); keep short-lived access tokens strictly in-memory per Cloud Function instance (zero OAuth tokens or secrets read from or written to Firestore); retire in-app OAuth JSON upload/callback (`410 Gone`) and make `EnquiriesPage.jsx` Mailbox tab read-only status + owner Retry action; perform full legacy SMTP cleanup in `Centralised Calendar/functions/`; update docs & tests and open PR `#64` closing `#50` with zero live Firebase deployments yet.
@@ -33,9 +59,10 @@ User-approved after a `/grill-me` session on branch `security/gmail-oauth-secret
 - `npm --prefix Website run build`: passed (`index-CvuaqPlH.js` `65.16 kB` / `22.99 kB` gzip; `EnquiriesPage-D-bhokZ1.js` `17.19 kB` / `6.08 kB` gzip; embedded Calendar `index-CAFpkIK6.js` `223.22 kB` / `68.14 kB` gzip).
 - `git diff --check`: clean (`0` errors).
 - **Secret Manager provisioning verified (metadata-only):** Owner created `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` in Google Cloud Secret Manager (`project-7a4fb531-414f-4ade-88e`); `firebase functions:secrets:get` confirmed all 3 exist at `Version 1 | ENABLED`.
-- **Not deployed:** Zero Firestore `_enquiryPrivate/mailbox` edits or Firebase Hosting/Functions deployments were executed yet.
+- **Git & PR status:** All 5 GitHub Actions checks passed green on PR `#64` (`4fe3625`: `Hygiene & Production Build`, `Frontend Unit & SSR Render Tests`, `Cloud Functions & Firestore Emulator Tests` run `48298187138`, `CodeQL (JavaScript)` run `48298187011`, and `CodeQL`). PR `#64` squash-merged into `main` as `2001dee` (closing `#50`), and remote/local `security/gmail-oauth-secret-manager` deleted. Local checkout is on `main` (`2001dee`) with only this post-merge handover update locally.
+- **Deployment blocked on Secret Manager IAM (9 December 2026, 23:18 AEDT):** Canary deploy (`hosting:website` + 4 Website functions) stopped cleanly with `HTTP 403 Permission 'secretmanager.secrets.setIamPolicy' denied` when Firebase CLI tried to grant `178942309467-compute@developer.gserviceaccount.com` access to `GMAIL_OAUTH_CLIENT_ID` (zero functions or hosting versions were released; live site remains unchanged).
 - **Follow-up tracked:** Logged Issue **`#65`** (`[P2][SEC-01b] Cut over Gmail OAuth mail workers to dedicated service mailbox via MWA_MAILBOX_ADDRESS`) under Epic `#63`.
-- **Next step:** After PR `#64` CI/CodeQL passes and merges, deploy the updated mail-sending functions + Website Hosting on user approval, verify live delivery, and scrub legacy plaintext credential fields from `_enquiryPrivate/mailbox`.
+- **Next step:** Project owner grants `178942309467-compute@developer.gserviceaccount.com` the `Secret Manager Secret Accessor` (`roles/secretmanager.secretAccessor`) role on `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` in GCP Secret Manager, then re-run the Canary deploy (`hosting:website` + 4 Website functions) → verify `enquiriesMailWorker` → deploy the 15 Calendar mail functions → scrub legacy `_enquiryPrivate/mailbox` fields.
 
 ## Issue #4 enhanced with Homepage CLS (`0.12` → `< 0.05`) scope & acceptance criteria — 9 December 2026 (18:47 AEDT)
 
