@@ -38,7 +38,7 @@ test('booking Gmail sends from dedicated service mailbox, preserves reply-to/HTM
     sendCalls++;
     assert.match(String(url), /messages\/send$/);
     const raw = Buffer.from(JSON.parse(options.body).raw, 'base64url').toString();
-    assert.match(raw, new RegExp(`From: ${DEFAULT_MAILBOX.replace(/\./g, '\\.')}`));
+    assert.ok(raw.includes(`From: ${DEFAULT_MAILBOX}`));
     assert.match(raw, /Reply-To: Events@muhammadiwelfare\.org\.au/);
     assert.match(raw, /event\.ics/);
     assert.match(raw, /text\/html/);

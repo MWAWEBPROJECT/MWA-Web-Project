@@ -166,9 +166,10 @@ test('accepted mail with lost acknowledgement is held, visible, and not resent',
 test('an aborted Gmail send maps through the mail wrapper to an uncertain hold',{skip:!enabled},async()=>{
  const gmail=require('./gmailBookingMail'),original=gmail.sendBookingGmail,{sendMail}=require('./mailer');
  let calls=0,result;
- const config={connected:true,mailbox:'admin@muhammadiwelfare.org.au',refreshToken:'fixture',accessToken:'synthetic',expiresAt:Date.now()+3600000};
- const db={doc:()=>({get:async()=>({data:()=>config})})};
- gmail.sendBookingGmail=(message,options)=>original(message,{...options,db,fetcher:async url=>{
+ const creds={clientId:'synthetic.apps.googleusercontent.com',clientSecret:'synthetic-secret',refreshToken:'fixture'};
+ gmail.resetTokenCache();
+ gmail.sendBookingGmail=(message,options)=>original(message,{...options,creds,fetcher:async url=>{
+  if(String(url)==='https://oauth2.googleapis.com/token')return {ok:true,json:async()=>({access_token:'synthetic',expires_in:3600})};
   assert.match(url,/messages\/send$/);calls++;const error=Error('aborted');error.name='AbortError';throw error;
  }});
  const f=await fixture({sendMail:async(message,options)=>{
@@ -184,7 +185,7 @@ test('an aborted Gmail send maps through the mail wrapper to an uncertain hold',
   const audit=(await f.db.collection('auditLog').get()).docs.map(doc=>doc.data()).find(entry=>entry.action==='hijri.notification_reviewed');
   assert.match(audit.note,/Hijri notification reviewed/);assert.doesNotMatch(audit.note,/uncertain/);
   assert.equal(await f.recovery.process(f.id),false);assert.equal(calls,1);
- }finally{gmail.sendBookingGmail=original;await f.close();}
+ }finally{gmail.resetTokenCache();gmail.sendBookingGmail=original;await f.close();}
 });
 
 test('lease expiry fences a delayed sender and duplicate workers do not resend',{skip:!enabled},async()=>{
