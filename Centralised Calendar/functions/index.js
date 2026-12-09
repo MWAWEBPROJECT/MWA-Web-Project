@@ -400,6 +400,7 @@ const createBookingSubmission = createBookingSubmissionService({
   db, FieldValue, Timestamp, HttpsError, bookingVerification, prepareBookingPayload,
   findOverlaps, resolveBufferHours, refreshConflictNeighborhood,
   sessionHash, sanitizeVisibility,
+  getRateLimitSecret: () => { try { return BOOKING_OTP_HMAC_KEY.value(); } catch { return ''; } },
   auditEntry: require('./auditModel').auditEntry,
   issueLink: require('./emailBookingLink').issueLink,
   sendAll, notify, hijriInfoFor, dateKeyOf, logger
@@ -595,13 +596,15 @@ const PUBLIC_STATUSES = ['pending', 'confirmed'];
 // â”€â”€ Callable: public booking submission â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 exports.submitBooking = onCall({ cors: true, secrets: [...emailSecrets, BOOKING_OTP_HMAC_KEY] }, async request => {
   const isAdmin = await isSubmitterAdmin(request.auth);
-  const authenticated = require('./bookingIdentity').authenticatedBookingIdentity(request.auth);
+  const identity = require('./bookingIdentity').resolveAuthenticatedBookingIdentity(request.auth);
   if (!isAdmin) requireCallableAppCheck(request);
   return createBookingSubmission(request.data || {}, {
     isAdmin,
-    authenticated,
-    uid: authenticated ? request.auth.uid : null,
-    email: authenticated ? normalizeEmail(request.auth.token.email) : ''
+    authenticated: identity.authenticated,
+    authMethod: identity.method,
+    uid: isAdmin ? (request.auth?.uid || null) : identity.uid,
+    email: isAdmin ? normalizeEmail(request.auth?.token?.email) : identity.email,
+    phone: identity.phone
   });
 });
 
@@ -1450,15 +1453,17 @@ app.get('/v1/events', v1ReadLimiter, async (req, res) => {
 app.post('/v1/events', v1WriteLimiter, async (req, res) => {
   try {
     const admin = await authenticateAdmin(req);
-    let identity=null;
+    let identity = { authenticated: false, method: null, uid: null, email: '', phone: '' };
     const bearer=/^Bearer (.+)$/i.exec(req.headers.authorization||'');
-    if(bearer){try{const token=await getAuth().verifyIdToken(bearer[1],true);if(require('./bookingIdentity').authenticatedBookingIdentity({uid:token.uid,token}))identity=token;}catch{throw new HttpsError('unauthenticated','Your sign-in expired. Sign in again.');}}
+    if(bearer){try{const token=await getAuth().verifyIdToken(bearer[1],true);identity=require('./bookingIdentity').resolveAuthenticatedBookingIdentity({uid:token.uid,token});}catch{throw new HttpsError('unauthenticated','Your sign-in expired. Sign in again.');}}
     if (!admin) await requireRestAppCheck(req);
     const result = await createBookingSubmission(req.body || {}, {
       isAdmin: !!admin,
-      authenticated:!!identity,
-      uid: admin?.uid || identity?.uid || null,
-      email: admin?.email || identity?.email || ''
+      authenticated: identity.authenticated,
+      authMethod: identity.method,
+      uid: admin?.uid || identity.uid || null,
+      email: admin?.email || identity.email || '',
+      phone: identity.phone || ''
     });
     res.status(result.replayed ? 200 : 201).json(result);
   } catch (err) {
@@ -1589,7 +1594,10 @@ async function deliverSubmission(id){return bookingOutbox.deliver(db,id,async(jo
  const event=(await db.doc('events/'+id).get()).data();if(!event)return [];
  const hijri=hijriInfoFor(dateKeyOf(event.startAt),await getHijriOverrides());
  const actions=job.submitterIsAdmin||event.status!=='pending'?null:await require('./emailBookingLink').issueLink(db,id,event);
- return [job.submitterIsAdmin&&event.status==='confirmed'?notify.decisionRequester(event,hijri,'confirmed','Created by an authorised admin.'):notify.submissionRequester(event,hijri),job.submitterIsAdmin?null:notify.submissionAdmin({...event,id,emailActions:actions},hijri,job.overlapDetails||[])].filter(Boolean);
+ const requesterMail=job.submitterIsAdmin&&event.status==='confirmed'
+  ?notify.decisionRequester(event,hijri,'confirmed','Created by an authorised admin.')
+  :(event.contactEmailVerified?notify.submissionRequester(event,hijri):null);
+ return [requesterMail,job.submitterIsAdmin?null:notify.submissionAdmin({...event,id,emailActions:actions},hijri,job.overlapDetails||[])].filter(Boolean);
 },require('./mailer').sendMail);}
 exports.bookingSubmissionDelivery=onDocumentWritten({document:'_bookingSubmissionJobs/{id}',secrets:emailSecrets},event=>deliverSubmission(event.params.id));
 exports.bookingSubmissionRetry=onSchedule({schedule:'every 5 minutes',secrets:emailSecrets},async()=>{

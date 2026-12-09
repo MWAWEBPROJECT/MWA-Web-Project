@@ -22,13 +22,15 @@ const nextDay=date=>new Date(Date.parse(date+'T12:00:00Z')+86400000).toISOString
 export default function KhadimPublicWorkflow({kind,onClose}){
  const [user,setUser]=useState(auth.currentUser);
  const authenticated=!!user&&!user.isAnonymous&&(user.emailVerified||!!user.phoneNumber);
+ const authBoundEmail=authenticated&&user.emailVerified&&user.email?user.email.trim().toLowerCase():'';
+ const authBoundPhone=authenticated&&!authBoundEmail&&user.phoneNumber?user.phoneNumber.trim():'';
  const [stage,setStage]=useState('verify'),[method,setMethod]=useState('email'),[contact,setContact]=useState(''),[code,setCode]=useState(''),[challenge,setChallenge]=useState(null),[proof,setProof]=useState(null),[phoneConfirmation,setPhoneConfirmation]=useState(null),[resendAt,setResendAt]=useState(0);
  const [booking,setBooking]=useState(newBooking),[offer,setOffer]=useState(newOffer),[venues,setVenues]=useState([]),[departments,setDepartments]=useState([]),[events,setEvents]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[result,setResult]=useState(null),[conflict,setConflict]=useState(null);
  const sessionId=useRef(newSession()),requestId=useRef(crypto.randomUUID()),previousUser=useRef(auth.currentUser?.uid||null);
  const types=availableBookingTypes(departments,false);
  const selectedEvents=events.filter(event=>offer.eventIds.includes(event.id));
  const ready=authenticated||!!proof;
- const updateBooking=(key,value)=>{setBooking(current=>({...current,[key]:value}));setConflict(null);};
+ const updateBooking=(key,value)=>{setBooking(current=>({...current,[key]:value}));setConflict(null);requestId.current=crypto.randomUUID();};
  const updateOffer=(key,value)=>{setOffer(current=>({...current,[key]:value}));requestId.current=crypto.randomUUID();};
  useEffect(()=>onAuthStateChanged(auth,value=>{
   if(previousUser.current!==(value?.uid||null)){setProof(null);setChallenge(null);setCode('');setStage('verify');setResult(null);previousUser.current=value?.uid||null;}
@@ -41,6 +43,11 @@ export default function KhadimPublicWorkflow({kind,onClose}){
  },[kind]);
  useEffect(()=>()=>{import('@calendar/services/phoneBookingAuth.js').then(service=>service.clearBookingPhoneRecaptcha());},[]);
  useEffect(()=>{if(authenticated&&stage==='verify')setStage(kind==='booking'?'booking-details':'find-event');},[authenticated,stage,kind]);
+ useEffect(()=>{
+  if(!authenticated||kind!=='booking')return;
+  if(authBoundEmail)setBooking(current=>current.contactEmail===authBoundEmail?current:{...current,contactEmail:authBoundEmail});
+  else if(authBoundPhone)setBooking(current=>current.contactPhone===authBoundPhone?current:{...current,contactPhone:authBoundPhone});
+ },[authenticated,kind,authBoundEmail,authBoundPhone]);
  function resetContact(value){setContact(value);setProof(null);setChallenge(null);setCode('');setPhoneConfirmation(null);setError('');}
  async function run(action){if(busy)return;setBusy(true);setError('');try{await action();}catch(problem){setError(problem?.message||'Please try again.');}finally{setBusy(false);}}
  async function sendCode(){
@@ -91,6 +98,7 @@ export default function KhadimPublicWorkflow({kind,onClose}){
   const payload={...booking,...range,departmentId:types[0]?.id,dateBasis:'g',hijriDate:null,timeMode:'custom',speakerName:'',programDetails:'',startPrayer:null,endPrayer:null};
   delete payload.date;delete payload.start;delete payload.end;
   if(!authenticated)Object.assign(payload,{verificationChallengeId:proof.challengeId,verificationSessionId:sessionId.current});
+  else payload.submissionKey=requestId.current;
   const saved=await submitBooking(payload);
   setResult({kind:'booking',id:saved?.id||saved?.eventId||'',status:saved?.status||'pending'});
   setStage('done');
@@ -126,8 +134,8 @@ export default function KhadimPublicWorkflow({kind,onClose}){
    <div className="mwa-ai-workflow-pair"><label>Start time<input type="time" required value={booking.start} onChange={e=>updateBooking('start',e.target.value)}/></label><label>End time<input type="time" required value={booking.end} onChange={e=>updateBooking('end',e.target.value)}/></label></div>
    <p>If the end time is earlier than the start time, I’ll treat it as the following day.</p>
    <label>Your name<input required maxLength={200} autoComplete="name" value={booking.contactName} onChange={e=>updateBooking('contactName',e.target.value)}/></label>
-   <label>Your email{method==='mobile'?' (optional)':''}<input type="email" required={method==='email'} readOnly={!authenticated&&method==='email'} value={booking.contactEmail} onChange={e=>updateBooking('contactEmail',e.target.value)}/></label>
-   <label>Your mobile{method==='email'?' (optional)':''}<input type="tel" required={method==='mobile'} readOnly={!authenticated&&method==='mobile'} value={booking.contactPhone} onChange={e=>updateBooking('contactPhone',e.target.value)}/></label>
+   <label>Your email{(authBoundPhone||(!authenticated&&method==='mobile'))?' (optional)':''}<input type="email" required={!!authBoundEmail||(!authenticated&&method==='email')} readOnly={!!authBoundEmail||(!authenticated&&method==='email')} value={booking.contactEmail} onChange={e=>updateBooking('contactEmail',e.target.value)}/></label>
+   <label>Your mobile{(authBoundEmail||(!authenticated&&method==='email'))?' (optional)':''}<input type="tel" required={!!authBoundPhone||(!authenticated&&method==='mobile')} readOnly={!!authBoundPhone||(!authenticated&&method==='mobile')} value={booking.contactPhone} onChange={e=>updateBooking('contactPhone',e.target.value)}/></label>
    <label>Anything else the booking team should know? (optional)<textarea maxLength={2000} value={booking.notes} onChange={e=>updateBooking('notes',e.target.value)}/></label>
    <label>Calendar visibility<select value={booking.visibility} onChange={e=>updateBooking('visibility',e.target.value)}><option value="public">Public title and details after approval</option><option value="private">Private title and details</option></select></label>
    <button type="submit" disabled={busy||!types.length}>{busy?'Checking…':'Review request'}</button>

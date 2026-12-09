@@ -67,7 +67,10 @@ export function BookingModalInner({
   const [sessionUser,setSessionUser]=useState(auth.currentUser);
   useEffect(()=>onAuthStateChanged(auth,setSessionUser),[]);
   const authenticated=!!sessionUser&&!sessionUser.isAnonymous&&(sessionUser.emailVerified||!!sessionUser.phoneNumber);
+  const authBoundEmail=!isAdmin&&authenticated&&sessionUser.emailVerified&&sessionUser.email?sessionUser.email.trim().toLowerCase():'';
+  const authBoundPhone=!isAdmin&&authenticated&&!authBoundEmail&&sessionUser.phoneNumber?sessionUser.phoneNumber.trim():'';
   const needsVerification=!isAdmin&&!authenticated;
+  const authSubmissionRef=useRef({signature:'',key:''});
   useEffect(()=>()=>clearBookingPhoneRecaptcha(),[]);
   // The selected list item is a snapshot and may disappear from its filtered list after a decision.
   const [savedBooking, setSavedBooking] = useState(null);
@@ -110,6 +113,12 @@ export function BookingModalInner({
   const [extras, setExtras] = useState(null);
   const [extrasSection, setExtrasSection] = useState(null);
   const [niazRefreshKey,setNiazRefreshKey]=useState(0);
+
+  useEffect(() => {
+    if (!open || editing || isAdmin) return;
+    if (authBoundEmail) setForm(f => (f.contactEmail === authBoundEmail ? f : { ...f, contactEmail: authBoundEmail }));
+    else if (authBoundPhone) setForm(f => (f.contactPhone === authBoundPhone ? f : { ...f, contactPhone: authBoundPhone }));
+  }, [open, editing, isAdmin, authBoundEmail, authBoundPhone]);
 
   useEffect(() => {
     setSavedBooking(null);
@@ -547,11 +556,23 @@ export function BookingModalInner({
     }
     setBusy(true);
     try {
-      const payload = !needsVerification ? publicBookingPayload() : {
-        ...publicBookingPayload(),
-        verificationChallengeId: bookingVerification.challengeId,
-        verificationSessionId: verificationSessionId.current
-      };
+      const basePayload = publicBookingPayload();
+      let payload = basePayload;
+      if (needsVerification) {
+        payload = {
+          ...basePayload,
+          verificationChallengeId: bookingVerification.challengeId,
+          verificationSessionId: verificationSessionId.current
+        };
+      } else if (!isAdmin) {
+        const signature = JSON.stringify(basePayload);
+        if (authSubmissionRef.current.signature !== signature) {
+          const bytes = new Uint8Array(16);
+          window.crypto.getRandomValues(bytes);
+          authSubmissionRef.current = { signature, key: Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') };
+        }
+        payload = { ...basePayload, submissionKey: authSubmissionRef.current.key };
+      }
       const res = await submitBooking(payload);
       setOk(res?.status==='confirmed'?'Booking confirmed. No further approval is required.':res?.hasConflict
         ? 'Request submitted as Pending. Note: it overlaps another booking at this venue — the admin team will review it.'
@@ -801,10 +822,10 @@ export function BookingModalInner({
 
             <div className="r2">
               <div><label>Contact name</label><input value={form.contactName} onChange={e => set('contactName', e.target.value)} required /></div>
-              <div><label>Contact email</label><input type="email" readOnly={needsVerification&&bookingVerification?.verified&&verificationMethod==='email'} value={form.contactEmail} onChange={e => set('contactEmail', e.target.value)} required={isAdmin || (needsVerification && verificationMethod === 'email')} /></div>
+              <div><label>Contact email</label><input type="email" readOnly={!!authBoundEmail||(needsVerification&&bookingVerification?.verified&&verificationMethod==='email')} value={form.contactEmail} onChange={e => set('contactEmail', e.target.value)} required={isAdmin || !!authBoundEmail || (needsVerification && verificationMethod === 'email')} /></div>
             </div>
-            <label>Contact phone{!isAdmin && verificationMethod === 'mobile' ? '' : ' (optional)'}</label>
-            <input type="tel" readOnly={needsVerification&&bookingVerification?.verified&&verificationMethod==='mobile'} value={form.contactPhone} onChange={e => set('contactPhone', e.target.value)} required={!isAdmin && verificationMethod === 'mobile'} />
+            <label>Contact phone{!!authBoundPhone || (!isAdmin && needsVerification && verificationMethod === 'mobile') ? '' : ' (optional)'}</label>
+            <input type="tel" readOnly={!!authBoundPhone||(needsVerification&&bookingVerification?.verified&&verificationMethod==='mobile')} value={form.contactPhone} onChange={e => set('contactPhone', e.target.value)} required={!!authBoundPhone || (!isAdmin && needsVerification && verificationMethod === 'mobile')} />
             {needsVerification&&<p className="muted">Contact verified. <button type="button" className="btn" onClick={()=>{setBookingVerification(null);setVerificationCode('');}}>Change verified contact</button></p>}
             <label>Notes (optional)</label>
             <textarea rows={2} value={form.notes} onChange={e => set('notes', e.target.value)} />

@@ -95,13 +95,20 @@ test('contact-first challenge permits booking edits but never another contact, s
  assert.equal(V.isVerifiedChallenge(challenge,{...args,now:now+60001}),false);
  assert.equal(V.isVerifiedChallenge({...challenge,status:'consumed'},args),false);
 });
-test('authenticated bypass requires a verified non-anonymous server identity',()=>{
- const {authenticatedBookingIdentity:valid}=require('./bookingIdentity');
- assert.equal(valid(null),false);
- assert.equal(valid({uid:'x',token:{email_verified:false}}),false);
- assert.equal(valid({uid:'x',token:{email_verified:true,firebase:{sign_in_provider:'anonymous'}}}),false);
- assert.equal(valid({uid:'volunteer',token:{email_verified:true,firebase:{sign_in_provider:'google.com'}}}),true);
- assert.equal(valid({uid:'x',token:{phone_number:'+61412345678',firebase:{sign_in_provider:'phone'}}}),true);
+test('authenticated bypass requires a verified non-anonymous server identity and fresh phone auth_time',()=>{
+ const {authenticatedBookingIdentity:valid,resolveAuthenticatedBookingIdentity:resolve,MAX_PHONE_AUTH_AGE_SEC}=require('./bookingIdentity');
+ const nowMs=Date.parse('2026-12-10T03:00:00Z'),nowSec=Math.floor(nowMs/1000);
+ assert.equal(valid(null,{nowMs}),false);
+ assert.equal(valid({uid:'x',token:{email_verified:false,email:'user@example.org'}},{nowMs}),false);
+ assert.equal(valid({uid:'x',token:{email_verified:true,email:'user@example.org',firebase:{sign_in_provider:'anonymous'}}},{nowMs}),false);
+ assert.deepEqual(resolve({uid:'volunteer',token:{email_verified:true,email:' Volunteer@Example.ORG ',firebase:{sign_in_provider:'google.com'}}},{nowMs}),{
+  authenticated:true,method:'email',uid:'volunteer',email:'volunteer@example.org',phone:''
+ });
+ assert.deepEqual(resolve({uid:'x',token:{phone_number:'+61412345678',auth_time:nowSec-60,firebase:{sign_in_provider:'phone'}}},{nowMs}),{
+  authenticated:true,method:'phone',uid:'x',email:'',phone:'+61412345678'
+ });
+ assert.equal(valid({uid:'x',token:{phone_number:'+61412345678',auth_time:nowSec-MAX_PHONE_AUTH_AGE_SEC-1,firebase:{sign_in_provider:'phone'}}},{nowMs}),false);
+ assert.equal(valid({uid:'x',token:{phone_number:'+61412345678',firebase:{sign_in_provider:'phone'}}},{nowMs}),false);
 });
 
 test('audience defaults to family, persists each choice and binds the verification digest',()=>{
