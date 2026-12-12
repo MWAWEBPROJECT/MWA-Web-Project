@@ -122,13 +122,13 @@ jobs:
           java-version: 21
 
       - name: Cache Firebase Firestore Emulator JAR
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-firestore-emulator-${{ env.FIREBASE_TOOLS_VERSION }}
 
       - name: Cache standalone Firebase CLI binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/firebase-tools
           key: firebase-tools-linux-${{ env.FIREBASE_TOOLS_VERSION }}-${{ env.FIREBASE_TOOLS_SHA256 }}
